@@ -28,6 +28,7 @@ Open `assets/js/config.js` and replace every line marked `PLACEHOLDER`: form lin
 
 ## 2. Google Form setup
 1. Build the form (name, email, **phone** (the lookup checks its last 4 digits, so the header must contain "phone"), college, track: Engineer / Entrepreneur, payment UPI/QR + transaction ID or screenshot).
+   - **Format the phone column as Plain text** in the Sheet (Format → Number → Plain text). If it is left as a number, Google shows it as `9.12346E+09` and the lookup can no longer read the last 4 digits — it then safely refuses to match (logged as `phone_misformatted`) rather than guess.
 2. **Settings → Responses → Collect email addresses → Verified** (requires Google sign-in, so nobody can register under someone else's email; the lookup uses this column).
 3. **Responses → Link to Sheets** to create the responses spreadsheet.
 4. **Settings → Presentation → Confirmation message**, paste:
@@ -46,9 +47,16 @@ Test it: open `YOUR_EXEC_URL?action=count` in a browser — you should see `{"ok
 
 After **any** change to `Code.gs`, redeploy (**Deploy → Manage deployments → Edit → New version**); the live URL keeps serving the old version until you do.
 
-Without an endpoint the site shows `fallbackCount` from `config.js`, so you can also update the number by hand.
+Without an endpoint the site shows `fallbackCount` from `config.js`, so you can also update the number by hand. Set `fallbackCount` to a realistic number: if the live endpoint is ever flooded or hits its Google daily quota, the counter falls back to it automatically (the lookup is unaffected in code but may be throttled — see below).
 
-**Counting only paid registrations:** add a column such as `Payment Status` to the Sheet, mark rows `Verified` after checking payment, then set `STATUS_HEADER: 'Payment Status'` and `COUNT_ONLY_STATUS: 'Verified'` in `Code.gs` and redeploy (**Deploy → Manage deployments → Edit → New version**). The confirmation-page lookup then also shows each person their payment status.
+**Counting only paid registrations (recommended):** the Google Form is public, so anyone can submit it repeatedly. By default every non-empty row is counted, so spam inflates the number and can even flip the site to "Seats full — join the waitlist", discouraging real students. To prevent this:
+- Add a column such as `Payment Status`, mark rows `Verified` after checking payment, then set `STATUS_HEADER: 'Payment Status'` and `COUNT_ONLY_STATUS: 'Verified'` in `Code.gs` and redeploy (**Deploy → Manage deployments → Edit → New version**). Only verified rows then count, so unpaid spam never moves the number. The confirmation-page lookup also shows each person their payment status.
+- In the Form: **Settings → Responses → Limit to 1 response** (requires sign-in) and, if abuse appears, turn on the Form's CAPTCHA.
+
+### Abuse and availability notes
+- **Lookup throttling (by design):** lookups are capped at 5 per email per hour and 60 per minute overall, in a rolling window. Because Apps Script can't see caller IPs, the 60/min cap is global — a determined attacker sending 60+/min can make the lookup briefly unavailable for everyone. The data is low-sensitivity and registration (via the Form) is unaffected, so this is accepted. If it is ever abused, set `ENABLE_VERIFY: false` in `Code.gs` and redeploy to switch the lookup off.
+- **Counter endpoint:** `?action=count` is cached (30 s) so floods don't hammer the Sheet. A flood can still consume the Google Apps Script daily invocation quota; no in-script limit can prevent that (the invocation is already counted). If the endpoint is exhausted, the site simply shows `fallbackCount`, so keep that value sensible.
+- **Watch the logs:** a burst of `rate_limited_*`, `not_found`, or `phone_misformatted` entries under **Apps Script → Executions** means someone is probing or the phone column is mis-formatted.
 
 ## 4. Run locally
 ```bash

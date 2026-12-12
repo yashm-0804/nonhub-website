@@ -23,7 +23,7 @@ var CONFIG = {
   EMAIL_HEADER: 'email',       // Header containing this text is used as the email column
   NAME_HEADER: 'name',         // Header containing this text is used for the first name ('' to never return a name)
   STATUS_HEADER: '',           // Optional: a column you add, e.g. "Payment Status"
-  COUNT_ONLY_STATUS: '',       // Optional: only count rows whose status equals this, e.g. "Verified"
+  COUNT_ONLY_STATUS: '',       // Recommended: set to 'Verified' (with STATUS_HEADER) so Form spam / unpaid rows don't inflate the count
   COUNT_OFFSET: 0,             // Optional: add offline / manual registrations
   CACHE_SECONDS: 30,           // How long the count is cached (keeps the Sheet fast under traffic)
 
@@ -83,10 +83,17 @@ function verify_(email, last4) {
   var n = CONFIG.NAME_HEADER ? col_(data.headers, CONFIG.NAME_HEADER, e) : -1;
   var s = CONFIG.STATUS_HEADER ? col_(data.headers, CONFIG.STATUS_HEADER) : -1;
 
+  var phoneFormatIssue = false;
   for (var i = data.rows.length - 1; i >= 0; i--) {   // newest matching entry wins
     var r = data.rows[i];
     if (String(r[e]).trim().toLowerCase() !== email) continue;
-    if (String(r[ph]).replace(/\D/g, '').slice(-4) !== last4) continue;
+    var rawPhone = String(r[ph]);
+    // A phone the Sheet stores/shows as a number appears in scientific notation ("9.12346E+09");
+    // its digits are rounded, so matching on them would both lock out the owner and let an
+    // attacker match the mangled value. Fail closed and flag it. Fix: format the column as Plain text.
+    if (/[eE]/.test(rawPhone)) { phoneFormatIssue = true; continue; }
+    var digits = rawPhone.replace(/\D/g, '');
+    if (digits.length < 4 || digits.slice(-4) !== last4) continue;
     var first = n >= 0 ? String(r[n]).trim().split(/\s+/)[0] : '';
     return result_('found', {
       ok: true,
@@ -95,11 +102,11 @@ function verify_(email, last4) {
       status: s >= 0 ? String(r[s]).trim().slice(0, 40) : ''
     });
   }
-  // Unknown email and wrong digits get the same answer.
-  return result_('not_found', { ok: true, registered: false });
+  // Unknown email and wrong digits get the same answer. phoneFormatIssue is logged (not told to the caller).
+  return result_(phoneFormatIssue ? 'phone_misformatted' : 'not_found', { ok: true, registered: false });
 }
 
-// Fixed-window counters in the script cache, updated under a lock.
+// Rolling-window counters in the script cache, updated under a lock.
 // Returns '' when allowed, 'global' or 'email' when over a limit, 'busy' when the lock is unavailable (fail closed).
 // Apps Script cannot see the caller's IP, so limits are per email and overall.
 function throttle_(email) {
@@ -108,18 +115,26 @@ function throttle_(email) {
   try {
     var cache = CacheService.getScriptCache();
     var t = Date.now();
-    if (bump_(cache, 'v:g:' + Math.floor(t / 60000), 120) > CONFIG.VERIFY_MAX_PER_MINUTE) return 'global';
-    if (bump_(cache, 'v:e:' + sha256_(email) + ':' + Math.floor(t / 3600000), 3600) > CONFIG.VERIFY_MAX_PER_EMAIL_PER_HOUR) return 'email';
+    if (!slideOk_(cache, 'v:g', 60000, CONFIG.VERIFY_MAX_PER_MINUTE, t)) return 'global';
+    if (!slideOk_(cache, 'v:e:' + sha256_(email), 3600000, CONFIG.VERIFY_MAX_PER_EMAIL_PER_HOUR, t)) return 'email';
     return '';
   } finally {
     lock.releaseLock();
   }
 }
 
-function bump_(cache, key, ttlSeconds) {
-  var n = (Number(cache.get(key)) || 0) + 1;
-  cache.put(key, String(n), ttlSeconds);
-  return n;
+// Approximate sliding window: the current fixed window plus the weighted tail of the previous one.
+// This stops the burst a plain fixed window allows right on a window boundary (e.g. 5 at :59 + 5 at :00).
+// Records the hit and returns true when the request is within the limit.
+function slideOk_(cache, base, windowMs, maxN, t) {
+  var idx = Math.floor(t / windowMs);
+  var curKey = base + ':' + idx;
+  var cur = Number(cache.get(curKey)) || 0;
+  var prev = Number(cache.get(base + ':' + (idx - 1))) || 0;
+  var usage = prev * (1 - (t % windowMs) / windowMs) + cur;
+  if (usage + 1 > maxN) return false;
+  cache.put(curKey, String(cur + 1), Math.ceil(windowMs / 1000) * 2);
+  return true;
 }
 
 // Hex SHA-256, so cache keys never hold a raw email address.
