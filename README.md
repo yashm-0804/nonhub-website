@@ -1,0 +1,63 @@
+# NON HUB — workshop website
+
+Static site (HTML/CSS/JS, no build step) for **NON HUB**, a Nexus of Nerds mentorship programme where college students learn from **Masters**: founders who have built startups and professionals with real experience in their field.
+
+**Flow:** `index.html` → **Register** → Google Form (details + payment) → form's confirmation link → `registered.html`.
+
+```
+index.html            Landing page (hero, counter, Masters, tracks, agenda, takeaways, FAQ)
+registered.html       Confirmation page shown after the form is submitted
+assets/js/config.js   ← every editable detail lives here (form link, date, fee, seats…)
+assets/js/main.js     Counter, countdown, nav, scroll effects
+assets/js/ui-sound.js Soft hover / click / scroll sound effects
+assets/css/style.css  Styles (Nexus of Nerds palette: #E7FC47 lime, #219841 green, #131212 ink)
+apps-script/Code.gs   Google Apps Script that serves the live count and the email lookup
+assets/img/nonhub-mark.svg  NON HUB logo mark (favicon); nonhub-og.png is the 512px PNG for link previews
+```
+
+**Design notes**
+- The first screen (hero, Register button, counter, scrolling tape) is sized in viewport-height units (`--u` = `1svh`, falling back to `1vh`), so it fills exactly one screen on any laptop or phone. Change spacing there with `calc(var(--u) * n)`, not pixels.
+- Logo: a lime tile with one continuous "N" line running from a starting dot to a green destination dot, meaning a student's path to a Master. It is used inline in the HTML and in `nonhub-mark.svg`.
+- Sound effects (`assets/js/ui-sound.js`, synthesised in the browser, no audio files): a faint blip when hovering buttons and links, a soft "tock" on click, an airy shimmer when hovering the entry pass, very quiet ticks while scrolling, and a gentle chime when a new section comes into view. Browsers only allow sound after the visitor's first click, tap or key press. The speaker button in the bottom-right corner mutes them, and the choice is remembered. Set `soundEffects: false` in `config.js` to remove them entirely. Change the overall volume with `master.gain.value` in `ui-sound.js`.
+- Interactive touches: cursor spotlight on cards (`data-spot`), 3D tilt on the ticket (`data-tilt`), magnetic Register buttons (`data-magnetic`), scroll progress bar, menu link highlighting for the section in view. All are switched off for touch screens and for people who turn on "reduce motion".
+
+## 1. Fill in the details
+Open `assets/js/config.js` and replace every line marked `PLACEHOLDER`: form link, date/time, venue, fee, seat limit.
+
+**Announcing Masters:** add each one to `masters` in `config.js` (name, role, focus, optional photo and LinkedIn link). Until the list has entries, the page shows "Revealing soon" cards. Put photos in `assets/img/masters/` (square images work best).
+
+## 2. Google Form setup
+1. Build the form (name, email, phone, college, track: Engineer / Entrepreneur, payment UPI/QR + transaction ID or screenshot).
+2. **Settings → Responses → Collect email addresses** (the lookup uses this column).
+3. **Responses → Link to Sheets** to create the responses spreadsheet.
+4. **Settings → Presentation → Confirmation message**, paste:
+   ```
+   ✅ Form submitted! Tap here to see your NON HUB confirmation: https://YOUR-SITE/registered.html
+   ```
+   Google Forms cannot redirect automatically to an outside website; the link in the confirmation message is the supported way to send people back. Links in that message are clickable.
+
+## 3. Live registration counter
+1. Open the responses Sheet → **Extensions → Apps Script**, paste `apps-script/Code.gs`, save.
+2. **Deploy → New deployment → Web app** — *Execute as: Me*, *Who has access: Anyone* → Deploy → authorise.
+3. Copy the web app URL (ends in `/exec`) into `counterEndpoint` in `config.js`.
+4. Optional: **Triggers → Add trigger → `clearCountCache`, From spreadsheet, On form submit** so the count updates instantly (otherwise within 30 s).
+
+Test it: open `YOUR_EXEC_URL?action=count` in a browser — you should see `{"ok":true,"count":N}`.
+
+Without an endpoint the site shows `fallbackCount` from `config.js`, so you can also update the number by hand.
+
+**Counting only paid registrations:** add a column such as `Payment Status` to the Sheet, mark rows `Verified` after checking payment, then set `STATUS_HEADER: 'Payment Status'` and `COUNT_ONLY_STATUS: 'Verified'` in `Code.gs` and redeploy (**Deploy → Manage deployments → Edit → New version**). The confirmation-page lookup then also shows each person their payment status.
+
+## 4. Run locally
+```bash
+python3 -m http.server 8080
+# open http://localhost:8080
+```
+
+## 5. Deploy
+Any static host works: Netlify (drag the folder in), Vercel, GitHub Pages, or a subdomain like `hub.nexusofnerds.in`. After deploying, update the confirmation message link in the Google Form.
+
+## Notes
+- `registered.html` can be opened by anyone who has the link — that's unavoidable with Google Forms. The email lookup on that page is the real check against the Sheet.
+- The lookup returns only "registered or not", the first name, and the status column — nothing else from the form. Set `enableEmailCheck: false` in `config.js` to turn it off.
+- The logo in the nav is an SVG redraw of the Nexus of Nerds mark; swap in the official SVG if the design team has one.
