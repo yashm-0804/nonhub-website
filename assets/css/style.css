@@ -400,6 +400,7 @@ a.master:hover { transform: translateY(-4px); }
 .confirm h1 span { color: var(--lime); }
 .confirm__lead { max-width: 600px; margin-top: 14px; font-size: 1.08rem; color: var(--text-dim); }
 .confirm__grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 32px; width: min(900px, 100%); text-align: left; }
+.confirm__grid--single { grid-template-columns: 1fr; max-width: 560px; }
 .confirm__grid .card { padding: 26px; }
 .confirm__grid h2 { font-size: 1.25rem; }
 .next { list-style: none; padding: 0; margin: 14px 0 0; display: grid; gap: 12px; }
