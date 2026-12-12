@@ -408,6 +408,7 @@ a.master:hover { transform: translateY(-4px); }
 .actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 28px; }
 .lookup form { display: flex; gap: 8px; margin-top: 14px; flex-wrap: wrap; }
 .lookup input { flex: 1 1 200px; padding: .8em 1.1em; border-radius: 999px; border: 1px solid var(--glass-border); background: rgba(255,255,255,.06); color: var(--text); font: inherit; }
+.lookup input[name="last4"] { flex: 0 1 190px; }
 .lookup input::placeholder { color: var(--text-faint); }
 .lookup input:focus { outline: none; border-color: var(--lime); box-shadow: 0 0 0 3px rgba(231,252,71,.2); }
 .lookup__result { margin-top: 12px; font-weight: 600; min-height: 1.6em; }

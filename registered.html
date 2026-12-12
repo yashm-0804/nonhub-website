@@ -56,10 +56,12 @@
 
         <div class="card glass lookup" id="lookup" data-spot>
           <h2>Check your registration</h2>
-          <p style="color:var(--text-dim);margin-top:6px">Enter the email you used in the form.</p>
+          <p style="color:var(--text-dim);margin-top:6px">Enter the email and the last 4 digits of the phone number you used in the form.</p>
           <form id="lookupForm" novalidate>
             <label for="lookupEmail" style="position:absolute;left:-9999px">Email</label>
             <input id="lookupEmail" type="email" name="email" placeholder="you@college.edu" autocomplete="email" required />
+            <label for="lookupLast4" style="position:absolute;left:-9999px">Last 4 digits of your phone number</label>
+            <input id="lookupLast4" type="text" name="last4" placeholder="Last 4 digits of phone" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="off" required />
             <button class="btn btn--lime" type="submit">Check</button>
           </form>
           <p class="lookup__result" id="lookupResult" role="status"></p>
@@ -110,17 +112,25 @@
     }
     var form = document.getElementById("lookupForm");
     var input = document.getElementById("lookupEmail");
+    var last4In = document.getElementById("lookupLast4");
     var out = document.getElementById("lookupResult");
     var btn = form.querySelector("button");
 
     form.addEventListener("submit", function (e) {
       e.preventDefault();
       var email = input.value.trim();
+      var last4 = last4In.value.trim();
       out.className = "lookup__result";
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { out.classList.add("err"); out.textContent = "Please enter a valid email address."; return; }
+      if (!/^[0-9]{4}$/.test(last4)) { out.classList.add("err"); out.textContent = "Please enter the last 4 digits of your phone number."; return; }
       btn.disabled = true; btn.textContent = "Checking…"; out.textContent = "";
-      var url = C.counterEndpoint + (C.counterEndpoint.indexOf("?") > -1 ? "&" : "?") + "action=verify&email=" + encodeURIComponent(email);
+      var url = C.counterEndpoint + (C.counterEndpoint.indexOf("?") > -1 ? "&" : "?") + "action=verify&email=" + encodeURIComponent(email) + "&last4=" + encodeURIComponent(last4);
       fetch(url).then(function (r) { return r.json(); }).then(function (d) {
+        if (d && d.error === "rate_limited") {
+          out.classList.add("warn");
+          out.textContent = "Too many checks right now. Please wait a while and try again.";
+          return;
+        }
         if (!d || !d.ok) throw new Error((d && d.error) || "Lookup failed");
         if (d.registered) {
           var who = d.firstName ? d.firstName + ", y" : "Y";
@@ -133,7 +143,7 @@
           }
         } else {
           out.classList.add("warn");
-          out.textContent = "We couldn't find that email yet. New entries can take a minute to appear — try again shortly, or check you used the same email in the form.";
+          out.textContent = "We couldn't find a registration with that email and phone number. New entries can take a minute to appear — try again shortly, or check you used the same details as in the form.";
         }
       }).catch(function () {
         out.classList.add("err");

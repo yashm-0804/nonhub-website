@@ -27,8 +27,8 @@ Open `assets/js/config.js` and replace every line marked `PLACEHOLDER`: form lin
 **Announcing Masters:** add each one to `masters` in `config.js` (name, role, focus, optional photo and LinkedIn link). Until the list has entries, the page shows "Revealing soon" cards. Put photos in `assets/img/masters/` (square images work best).
 
 ## 2. Google Form setup
-1. Build the form (name, email, phone, college, track: Engineer / Entrepreneur, payment UPI/QR + transaction ID or screenshot).
-2. **Settings → Responses → Collect email addresses** (the lookup uses this column).
+1. Build the form (name, email, **phone** (the lookup checks its last 4 digits, so the header must contain "phone"), college, track: Engineer / Entrepreneur, payment UPI/QR + transaction ID or screenshot).
+2. **Settings → Responses → Collect email addresses → Verified** (requires Google sign-in, so nobody can register under someone else's email; the lookup uses this column).
 3. **Responses → Link to Sheets** to create the responses spreadsheet.
 4. **Settings → Presentation → Confirmation message**, paste:
    ```
@@ -44,6 +44,8 @@ Open `assets/js/config.js` and replace every line marked `PLACEHOLDER`: form lin
 
 Test it: open `YOUR_EXEC_URL?action=count` in a browser — you should see `{"ok":true,"count":N}`.
 
+After **any** change to `Code.gs`, redeploy (**Deploy → Manage deployments → Edit → New version**); the live URL keeps serving the old version until you do.
+
 Without an endpoint the site shows `fallbackCount` from `config.js`, so you can also update the number by hand.
 
 **Counting only paid registrations:** add a column such as `Payment Status` to the Sheet, mark rows `Verified` after checking payment, then set `STATUS_HEADER: 'Payment Status'` and `COUNT_ONLY_STATUS: 'Verified'` in `Code.gs` and redeploy (**Deploy → Manage deployments → Edit → New version**). The confirmation-page lookup then also shows each person their payment status.
@@ -58,6 +60,14 @@ python3 -m http.server 8080
 Any static host works: Netlify (drag the folder in), Vercel, GitHub Pages, or a subdomain like `hub.nexusofnerds.in`. After deploying, update the confirmation message link in the Google Form.
 
 ## Notes
-- `registered.html` can be opened by anyone who has the link — that's unavoidable with Google Forms. The email lookup on that page is the real check against the Sheet.
-- The lookup returns only "registered or not", the first name, and the status column — nothing else from the form. Set `enableEmailCheck: false` in `config.js` to turn it off.
+- `registered.html` can be opened by anyone who has the link — that's unavoidable with Google Forms, so it proves nothing. At check-in, check people against the Sheet.
+- The lookup on that page needs the email **and** the last 4 digits of the phone number from the form. A wrong number gets the same "not found" answer as an unknown email, so the lookup can't be used to find out who registered. It returns only "registered or not", the first name, and the status column — nothing else from the form.
+- Lookups are limited to 5 per email per hour and 60 per minute overall (`VERIFY_MAX_*` in `Code.gs`). Each lookup's outcome (never the email) is logged under **Apps Script → Executions**; a burst of `rate_limited_*` or `not_found` entries means someone is probing.
+- To switch the lookup off, set `ENABLE_VERIFY: false` in `Code.gs` and redeploy. `enableEmailCheck: false` in `config.js` only hides the box.
+
+## Security tests
+```bash
+node --test tests/
+```
+No packages needed (Node 18+). See `SECURITY_AUDIT.md` for the audit and what each test covers.
 - The logo in the nav is an SVG redraw of the Nexus of Nerds mark; swap in the official SVG if the design team has one.

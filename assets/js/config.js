@@ -24,8 +24,9 @@ window.NON_HUB = {
   // How often the counter refreshes while the page is open (seconds).
   refreshSeconds: 60,
 
-  // Lets people look up their registration by email on the confirmation page.
-  // Needs counterEndpoint. Set to false to hide the lookup box.
+  // Lets people look up their registration (email + last 4 phone digits) on the confirmation page.
+  // Needs counterEndpoint. false only HIDES the box: to switch lookups off on the server,
+  // set ENABLE_VERIFY: false in apps-script/Code.gs and redeploy.
   enableEmailCheck: true,
 
   event: {

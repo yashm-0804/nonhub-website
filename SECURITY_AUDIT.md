@@ -1,0 +1,61 @@
+# NON HUB website: security audit ledger
+
+Branch: `security-hardening` (base `main` @ `3bdbb15`). This file holds no secret values.
+Last updated: 2026-12-12. Phase status: **Phase 4 in progress.** Approved 2026-12-12: lookup option (a) email + last 4 phone digits; host = Netlify. B8 (no contact given) and B9 (not chosen) deferred.
+
+## Scope and stack (verified by reading every tracked file)
+
+| Layer | What it is | Evidence |
+|---|---|---|
+| Frontend | Static HTML/CSS/vanilla JS, no build step, no package manager, no dependencies | `index.html`, `registered.html`, `assets/js/*.js`, no `package.json` or lockfile |
+| Backend | Google Apps Script web app bound to the Form-responses Sheet; deployed "Execute as: Me, Who has access: Anyone" | `apps-script/Code.gs`, `README.md:41` |
+| Data | Google Form → Sheet: name, email, phone, college, track, UPI transaction ID / payment screenshot | `README.md:30` |
+| Auth | None (public site, anonymous endpoint) | `Code.gs:25-33` |
+| Payments | Manual: UPI payment inside the Google Form, checked by hand against the Sheet | `README.md:30,49` |
+| Third parties | Google Fonts (CSS + fonts), Google Forms, Google Calendar and WhatsApp share links | `index.html:13-15`, `registered.html:95,101` |
+| Hosting | Not decided yet (README suggests Netlify / Vercel / GitHub Pages); no headers config in repo | `README.md:58` |
+| CI/CD | None | no `.github/` |
+| Secret scan | gitleaks 8.30.1 on git history and working tree: no leaks | `gitleaks git --redact .`, `gitleaks dir --redact .` |
+
+### Entry points
+| # | Entry point | Caller | Notes |
+|---|---|---|---|
+| E1 | `GET <exec>?action=count` (and any unknown action) | anonymous | `Code.gs:29`, cached 30 s in CacheService |
+| E2 | `GET <exec>?action=verify&email=` | anonymous | `Code.gs:28,54-78`, uncached full-sheet read per call |
+| E3 | `clearCountCache()` | on-form-submit trigger only (not web-reachable) | `Code.gs:102` |
+| E4 | Lookup form on `registered.html` | browser | `registered.html:60-64,116-142` |
+
+## Findings register
+
+| ID | Sec | Severity | Conf | Title | Location | Status |
+|---|---|---|---|---|---|---|
+| A1 | A | MEDIUM | 9 | Anonymous registration and PII lookup by email, with no second factor, no rate limit and no server-side off switch | `Code.gs:28,54-78`; `registered.html:116-142`; `config.js:29`; `README.md:61-62` | FIXED (Batch 1) |
+| B1 | B | MEDIUM | 8 | No rate limiting or abuse logging on the Apps Script endpoint; each verify call reads the whole sheet | `Code.gs:25-33,54-85` | FIXED (Batch 1) |
+| B2 | B | MEDIUM | 9 | No security headers at all: no CSP, no frame-ancestors / X-Frame-Options, nosniff, Referrer-Policy, Permissions-Policy or HSTS; no host headers file | repo root (no `_headers` / `vercel.json` / meta CSP) | OPEN |
+| B3 | B | LOW | 9 | Inline script and inline `style=` attributes block a strict CSP | `registered.html:80-144`; 7 `style=` attrs (`index.html:136,253,352`; `registered.html:28,34,59,61`) | OPEN |
+| B4 | B | LOW | 9 | Apps Script lacks `@OnlyCurrentDoc`, so the owner-run web app gets the full Spreadsheets scope (all of the owner's sheets), not just this one | `Code.gs:1-13` | FIXED (Batch 1) |
+| B5 | B | LOW | 9 | The payment-status colour check uses a substring regex: "Unverified", "Not paid" and "Unpaid" show the green "ok" style | `registered.html:128` | OPEN |
+| B6 | B | LOW | 7 | The lookup form has no `action` or `method` and is visible without JS, so a no-JS submit puts the email in the page URL (host logs, history) | `registered.html:60-64` | OPEN |
+| B7 | B | LOW | 9 | `.gitignore` is missing `.env*`, `.clasp.json`, `.clasprc.json`, `.claude/`, `.cursor/`, `.mcp.json` | `.gitignore:1-4` | OPEN |
+| B8 | B | LOW | 9 | No `/.well-known/security.txt` (RFC 9116) | repo root | OPEN (needs a contact address) |
+| B9 | B | INFO | 8 | Google Fonts sends every visitor's IP to Google; SRI isn't possible on the dynamic CSS. Self-hosting removes both issues | `index.html:13-15`, `registered.html:10-12` | OPTIONAL |
+
+Excluded after falsification (confidence ≤ 6, or neutralised): DOM XSS via `firstName` / `status` / `error` (all rendered with `textContent`, `registered.html:124-140`); `btn.innerHTML` (`ui-sound.js:129`, a static literal); `m.link`, `m.photo`, `data-config` (developer-controlled config, not attacker input); `location.pathname` in share/calendar text (same-origin and `encodeURIComponent` / `URLSearchParams` encoded); `forms.gle` placeholder takeover (Google-issued, can't be claimed); `localStorage` (only the count and the sound preference).
+
+## Remediation batches (Phase 4: waiting for approval)
+- **Batch 1:** A1, B1, B4 (Apps Script access control, throttling, least privilege) and README corrections.
+- **Batch 2:** B5, B6 (lookup UI integrity, no PII in URL); fetch `r.ok` check.
+- **Batch 3:** B2, B3 (externalise the inline script, replace `style=` with classes, add the host headers file and a meta-CSP fallback).
+- **Batch 4:** B7, B8, (B9 optional), README / privacy notes.
+
+## Verification commands
+```bash
+node --test tests/                      # added in Phase 4 (node:test + node:vm, no new packages)
+gitleaks git --redact --no-banner .     # secret scan, history
+gitleaks dir --redact --no-banner .     # secret scan, working tree
+python3 -m http.server 8080             # local check; then load both pages and confirm no CSP console errors
+```
+
+## Change log
+- 2026-12-12: Phases 1–3 done; ledger created. No application files changed.
+- 2026-12-12: Batch 1. `Code.gs`: email + last-4-digit check (wrong digits = same answer as an unknown email), server `ENABLE_VERIFY` switch, rate limits of 5 per email per hour and 60 per minute (CacheService + LockService, fail closed, hashed keys), outcome-only logging, generic errors, `@OnlyCurrentDoc`. `registered.html`: digits field and rate-limit message. README and `config.js` comments corrected. Tests: `tests/apps-script.test.js` (19; 13 failed before the fix, all pass after). **Needs redeploy in Apps Script (new version) to take effect.**
