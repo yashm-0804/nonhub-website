@@ -1,7 +1,7 @@
 # NON HUB website: security audit ledger
 
 Branch: `security-hardening` (base `main` @ `3bdbb15`). This file holds no secret values.
-Last updated: 2026-12-12. Phase status: **Phase 4 in progress.** Approved 2026-12-12: lookup option (a) email + last 4 phone digits; host = Netlify. B8 (no contact given) and B9 (not chosen) deferred.
+Last updated: 2026-12-12. Phase status: **Phase 4 complete (Batches 1–4).** Approved 2026-12-12: lookup option (a) email + last 4 phone digits; host = Netlify. B8 (no contact given) and B9 (not chosen) deferred.
 
 ## Scope and stack (verified by reading every tracked file)
 
@@ -36,24 +36,39 @@ Last updated: 2026-12-12. Phase status: **Phase 4 in progress.** Approved 2026-1
 | B4 | B | LOW | 9 | Apps Script lacks `@OnlyCurrentDoc`, so the owner-run web app gets the full Spreadsheets scope (all of the owner's sheets), not just this one | `Code.gs:1-13` | FIXED (Batch 1) |
 | B5 | B | LOW | 9 | The payment-status colour check uses a substring regex: "Unverified", "Not paid" and "Unpaid" show the green "ok" style | `registered.html:128` | FIXED (Batch 2) |
 | B6 | B | LOW | 7 | The lookup form has no `action` or `method` and is visible without JS, so a no-JS submit puts the email in the page URL (host logs, history) | `registered.html:60-64` | FIXED (Batch 2) |
-| B7 | B | LOW | 9 | `.gitignore` is missing `.env*`, `.clasp.json`, `.clasprc.json`, `.claude/`, `.cursor/`, `.mcp.json` | `.gitignore:1-4` | OPEN |
-| B8 | B | LOW | 9 | No `/.well-known/security.txt` (RFC 9116) | repo root | OPEN (needs a contact address) |
-| B9 | B | INFO | 8 | Google Fonts sends every visitor's IP to Google; SRI isn't possible on the dynamic CSS. Self-hosting removes both issues | `index.html:13-15`, `registered.html:10-12` | OPTIONAL |
+| B7 | B | LOW | 9 | `.gitignore` is missing `.env*`, `.clasp.json`, `.clasprc.json`, `.claude/`, `.cursor/`, `.mcp.json` | `.gitignore:1-4` | FIXED (Batch 4) |
+| B8 | B | LOW | 9 | No `/.well-known/security.txt` (RFC 9116) | repo root | DEFERRED: needs a contact email from the owner |
+| B9 | B | INFO | 8 | Google Fonts sends every visitor's IP to Google; SRI isn't possible on the dynamic CSS. Self-hosting removes both issues | `index.html:13-15`, `registered.html:10-12` | DEFERRED: owner did not opt in |
 
 Excluded after falsification (confidence ≤ 6, or neutralised): DOM XSS via `firstName` / `status` / `error` (all rendered with `textContent`, `registered.html:124-140`); `btn.innerHTML` (`ui-sound.js:129`, a static literal); `m.link`, `m.photo`, `data-config` (developer-controlled config, not attacker input); `location.pathname` in share/calendar text (same-origin and `encodeURIComponent` / `URLSearchParams` encoded); `forms.gle` placeholder takeover (Google-issued, can't be claimed); `localStorage` (only the count and the sound preference).
 
-## Remediation batches (Phase 4: waiting for approval)
+## Remediation batches (Phase 4: done)
 - **Batch 1:** A1, B1, B4 (Apps Script access control, throttling, least privilege) and README corrections.
 - **Batch 2:** B5, B6 (lookup UI integrity, no PII in URL); fetch `r.ok` check.
 - **Batch 3:** B2, B3 (externalise the inline script, replace `style=` with classes, add the host headers file and a meta-CSP fallback).
 - **Batch 4:** B7, B8, (B9 optional), README / privacy notes.
+
+## Owner actions still open (outside the repo)
+1. **Redeploy the Apps Script** (Deploy → Manage deployments → Edit → New version). Until then the live endpoint runs the old, unprotected lookup. The form's phone question header must contain "phone".
+2. After the first Netlify deploy, run the two `curl` checks below.
+3. Section C checks:
+   - Form "Collect email addresses" set to **Verified**.
+   - Sheet, script and Drive (payment screenshots) not shared as "Anyone with the link".
+   - 2-step verification on the owner's Google account.
+   - SPF / DKIM / DMARC (`p=quarantine` or stricter) on nexusofnerds.in.
+   - HTTPS enforced and no dangling CNAME if the subdomain is retired.
+   - Check-in done against the Sheet, never against registered.html.
+   - Privacy notice and a deletion date for form data (India DPDP Act); open CSV exports in Sheets, not Excel.
+4. Optional: give a contact email for `security.txt` (B8); decide on self-hosting fonts (B9); raise HSTS to 1 year after a week.
 
 ## Verification commands
 ```bash
 node --test tests/                      # added in Phase 4 (node:test + node:vm, no new packages)
 gitleaks git --redact --no-banner .     # secret scan, history
 gitleaks dir --redact --no-banner .     # secret scan, working tree
-python3 -m http.server 8080             # local check; then load both pages and confirm no CSP console errors
+python3 -m http.server 8080             # local check; then load the pages and confirm no CSP console errors
+curl -sI https://YOUR-SITE/ | grep -i content-security-policy                     # after deploy
+curl -s -o /dev/null -w "%{http_code}\n" https://YOUR-SITE/SECURITY_AUDIT.md     # after deploy: 404
 ```
 
 ## Change log
@@ -61,3 +76,4 @@ python3 -m http.server 8080             # local check; then load both pages and 
 - 2026-12-12: Batch 1. `Code.gs`: email + last-4-digit check (wrong digits = same answer as an unknown email), server `ENABLE_VERIFY` switch, rate limits of 5 per email per hour and 60 per minute (CacheService + LockService, fail closed, hashed keys), outcome-only logging, generic errors, `@OnlyCurrentDoc`. `registered.html`: digits field and rate-limit message. README and `config.js` comments corrected. Tests: `tests/apps-script.test.js` (19; 13 failed before the fix, all pass after). **Needs redeploy in Apps Script (new version) to take effect.**
 - 2026-12-12: Batch 2. Moved the inline script to `assets/js/registered.js` unchanged (the regression tests pass on it; this is also the first half of B3). Payment status uses an exact allowlist, so "Unverified" and "Not paid" no longer show green (B5). The lookup box ships `hidden` and JS shows it, so a no-JS submit can't put the email in the URL (B6). HTTP errors are treated as errors. The inline grid styles became the `.confirm__grid--single` class. Tests: `tests/registered.test.js` (12; 5 failed before the fix). Suite: 31/31.
 - 2026-12-12: Batch 3 (Netlify). `netlify.toml`: CSP (`script-src 'self'`, no unsafe-inline/eval, `frame-ancestors 'none'`, `object-src 'none'`, connect-src limited to self + the Apps Script hosts), nosniff, X-Frame-Options DENY, Referrer-Policy, Permissions-Policy, COOP, HSTS staged at 1 day, X-Robots-Tag noindex on registered.html. Forced 404 for `.git/`, `tests/`, `apps-script/`, `SECURITY_AUDIT.md`, `README.md`, `netlify.toml`, `.gitignore` (these would otherwise be published). New `404.html`. Meta-CSP fallback on all pages (without frame-ancestors). All 7 inline `style=` attributes (plus 1 added in Batch 1) replaced by classes (B3). Tests: `tests/headers.test.js` (8; failed before). Suite: 39/39. Browser check (Chrome, local server): all 3 pages render, fonts load, zero CSP violations on load; computed styles match the old inline values; an injected inline script and a fetch to an off-list host were blocked; Apps Script host not blocked. **[EXTERNAL VERIFICATION REQUIRED]** after the first Netlify deploy: `curl -sI` shows the CSP header and `/SECURITY_AUDIT.md` returns 404.
+- 2026-12-12: Batch 4. `.gitignore` now covers `.env*` (except `.env.example`), keys, `.clasp*.json`, `.netlify/`, `.claude/`, `.cursor/`, `.codex/`, `.gemini/`, `.mcp.json` (B7). Tests: `tests/repo-hygiene.test.js` (2; 1 failed before). Suite: 41/41. gitleaks on full history and working tree: no leaks. B8 and B9 deferred (see register).

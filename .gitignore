@@ -2,3 +2,20 @@
 *.log
 .vscode/
 .idea/
+
+# Secrets and local credentials — never commit
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+.clasp.json
+.clasprc.json
+.netlify/
+
+# AI agent / editor settings (may hold tokens or local paths)
+.claude/
+.cursor/
+.codex/
+.gemini/
+.mcp.json
