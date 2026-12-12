@@ -429,3 +429,12 @@ a.master:hover { transform: translateY(-4px); }
 .sfx-toggle .sfx-x { display: none; }
 .sfx-toggle[aria-pressed="false"] .sfx-waves { display: none; }
 .sfx-toggle[aria-pressed="false"] .sfx-x { display: inline; }
+
+/* ---------- Replacements for former inline style="" attributes (keeps the CSP free of 'unsafe-inline') ---------- */
+.sr-only { position: absolute; left: -9999px; }
+.ticket .ticket__countdown { margin-top: 20px; }
+.split__head p.split__note { font-size: .9rem; color: var(--text-faint); }
+.cta .btn.btn--xl { font-size: 1.1rem; padding: 1em 2em; }
+.nav .nav__cta.nav__cta--end { margin-left: auto; }
+.confirm .pill.confirm__pill { margin-top: 28px; }
+.lookup .lookup__hint { color: var(--text-dim); margin-top: 6px; }

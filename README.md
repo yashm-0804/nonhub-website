@@ -57,7 +57,17 @@ python3 -m http.server 8080
 ```
 
 ## 5. Deploy
-Any static host works: Netlify (drag the folder in), Vercel, GitHub Pages, or a subdomain like `hub.nexusofnerds.in`. After deploying, update the confirmation message link in the Google Form.
+Host on **Netlify** (connect the Git repo, or drag the folder in). `netlify.toml` adds the security headers (Content-Security-Policy, no framing, HSTS…) and returns 404 for repo-only files (`tests/`, `apps-script/`, `SECURITY_AUDIT.md`, `README.md`, `.git/`). After deploying, update the confirmation message link in the Google Form.
+
+**Check after every deploy** (both must hold; if not, connect the Git repo instead of drag-and-drop):
+```bash
+curl -sI https://YOUR-SITE/ | grep -i content-security-policy      # header present
+curl -s -o /dev/null -w "%{http_code}\n" https://YOUR-SITE/SECURITY_AUDIT.md   # 404
+```
+
+**Adding a third-party script, font, image host or API?** Add its origin to the Content-Security-Policy in `netlify.toml` **and** the `<meta http-equiv="Content-Security-Policy">` tag in `index.html`, `registered.html` and `404.html` (`node --test tests/` checks they match). Never add `'unsafe-inline'`; put new scripts and styles in files, not in the HTML.
+
+HSTS starts at one day (`max-age=86400`). After a week with no HTTPS problems, raise it to `max-age=31536000` in `netlify.toml`.
 
 ## Notes
 - `registered.html` can be opened by anyone who has the link — that's unavoidable with Google Forms, so it proves nothing. At check-in, check people against the Sheet.

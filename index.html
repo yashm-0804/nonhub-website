@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: https:; connect-src 'self' https://script.google.com https://script.googleusercontent.com; object-src 'none'; base-uri 'self'; form-action 'self'" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>NON HUB — mentorship for college students, by Nexus of Nerds</title>
   <meta name="description" content="NON HUB is a Nexus of Nerds mentorship programme for college students. Learn directly from Masters — founders who have built startups and professionals with real industry experience." />
@@ -133,7 +134,7 @@
             </span>
             <span class="ticket__tag">Entry pass</span>
           </div>
-          <div data-countdown style="margin-top:20px">
+          <div class="ticket__countdown" data-countdown>
             <p class="ticket__label" data-cd-label>Doors open in</p>
             <div class="cd">
               <div><b data-cd="d">00</b><span>Days</span></div>
@@ -250,7 +251,7 @@
           <p class="eyebrow">The day</p>
           <h2>Agenda</h2>
           <p>A full day built around time with Masters — stories in the morning, your work on the table in the afternoon.</p>
-          <p style="font-size:.9rem;color:var(--text-faint)">Timings are indicative and may shift slightly on the day.</p>
+          <p class="split__note">Timings are indicative and may shift slightly on the day.</p>
         </div>
         <ol class="timeline card glass">
           <li><time>09:30</time><div><h4>Check-in & breakfast</h4><p>Collect your kit and meet the people you'll spend the day with.</p></div></li>
@@ -349,7 +350,7 @@
         <div class="card card--lime cta" data-spot>
           <h2>The Masters are in.<br /><span>Are you?</span></h2>
           <p>Seats are limited so every student gets real time with a Master. Register in two minutes.</p>
-          <a class="btn btn--ink" data-register data-magnetic href="#" style="font-size:1.1rem;padding:1em 2em">Register now <span class="btn__arrow" aria-hidden="true">→</span></a>
+          <a class="btn btn--ink btn--xl" data-register data-magnetic href="#">Register now <span class="btn__arrow" aria-hidden="true">→</span></a>
           <p class="cta__count"><span class="live-dot" aria-hidden="true"></span><span><b data-counter>0</b> registered<span data-seats-wrap> · <b data-seats-left>—</b> seats left</span></span></p>
         </div>
       </div>
