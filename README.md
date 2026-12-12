@@ -27,8 +27,9 @@ Open `assets/js/config.js` and replace every line marked `PLACEHOLDER`: form lin
 **Announcing Masters:** add each one to `masters` in `config.js` (name, role, focus, optional photo and LinkedIn link). Until the list has entries, the page shows "Revealing soon" cards. Put photos in `assets/img/masters/` (square images work best).
 
 ## 2. Google Form setup
-1. Build the form (name, email, phone, college, track: Engineer / Entrepreneur, payment UPI/QR + transaction ID or screenshot).
-2. **Settings → Responses → Collect email addresses** (the lookup uses this column).
+1. Build the form (name, email, **phone** (the lookup checks its last 4 digits, so the header must contain "phone"), college, track: Engineer / Entrepreneur, payment UPI/QR + transaction ID or screenshot).
+   - **Format the phone column as Plain text** in the Sheet (Format → Number → Plain text). If it is left as a number, Google shows it as `9.12346E+09` and the lookup can no longer read the last 4 digits — it then safely refuses to match (logged as `phone_misformatted`) rather than guess.
+2. **Settings → Responses → Collect email addresses → Verified** (requires Google sign-in, so nobody can register under someone else's email; the lookup uses this column).
 3. **Responses → Link to Sheets** to create the responses spreadsheet.
 4. **Settings → Presentation → Confirmation message**, paste:
    ```
@@ -44,9 +45,18 @@ Open `assets/js/config.js` and replace every line marked `PLACEHOLDER`: form lin
 
 Test it: open `YOUR_EXEC_URL?action=count` in a browser — you should see `{"ok":true,"count":N}`.
 
-Without an endpoint the site shows `fallbackCount` from `config.js`, so you can also update the number by hand.
+After **any** change to `Code.gs`, redeploy (**Deploy → Manage deployments → Edit → New version**); the live URL keeps serving the old version until you do.
 
-**Counting only paid registrations:** add a column such as `Payment Status` to the Sheet, mark rows `Verified` after checking payment, then set `STATUS_HEADER: 'Payment Status'` and `COUNT_ONLY_STATUS: 'Verified'` in `Code.gs` and redeploy (**Deploy → Manage deployments → Edit → New version**). The confirmation-page lookup then also shows each person their payment status.
+Without an endpoint the site shows `fallbackCount` from `config.js`, so you can also update the number by hand. Set `fallbackCount` to a realistic number: if the live endpoint is ever flooded or hits its Google daily quota, the counter falls back to it automatically (the lookup is unaffected in code but may be throttled — see below).
+
+**Counting only paid registrations (recommended):** the Google Form is public, so anyone can submit it repeatedly. By default every non-empty row is counted, so spam inflates the number and can even flip the site to "Seats full — join the waitlist", discouraging real students. To prevent this:
+- Add a column such as `Payment Status`, mark rows `Verified` after checking payment, then set `STATUS_HEADER: 'Payment Status'` and `COUNT_ONLY_STATUS: 'Verified'` in `Code.gs` and redeploy (**Deploy → Manage deployments → Edit → New version**). Only verified rows then count, so unpaid spam never moves the number. The confirmation-page lookup also shows each person their payment status.
+- In the Form: **Settings → Responses → Limit to 1 response** (requires sign-in) and, if abuse appears, turn on the Form's CAPTCHA.
+
+### Abuse and availability notes
+- **Lookup throttling (by design):** lookups are capped at 5 per email per hour and 60 per minute overall, in a rolling window. Because Apps Script can't see caller IPs, the 60/min cap is global — a determined attacker sending 60+/min can make the lookup briefly unavailable for everyone. The data is low-sensitivity and registration (via the Form) is unaffected, so this is accepted. If it is ever abused, set `ENABLE_VERIFY: false` in `Code.gs` and redeploy to switch the lookup off.
+- **Counter endpoint:** `?action=count` is cached (30 s) so floods don't hammer the Sheet. A flood can still consume the Google Apps Script daily invocation quota; no in-script limit can prevent that (the invocation is already counted). If the endpoint is exhausted, the site simply shows `fallbackCount`, so keep that value sensible.
+- **Watch the logs:** a burst of `rate_limited_*`, `not_found`, or `phone_misformatted` entries under **Apps Script → Executions** means someone is probing or the phone column is mis-formatted.
 
 ## 4. Run locally
 ```bash
@@ -55,9 +65,27 @@ python3 -m http.server 8080
 ```
 
 ## 5. Deploy
-Any static host works: Netlify (drag the folder in), Vercel, GitHub Pages, or a subdomain like `hub.nexusofnerds.in`. After deploying, update the confirmation message link in the Google Form.
+Host on **Netlify** (connect the Git repo, or drag the folder in). `netlify.toml` adds the security headers (Content-Security-Policy, no framing, HSTS…) and returns 404 for repo-only files (`tests/`, `apps-script/`, `SECURITY_AUDIT.md`, `README.md`, `.git/`). After deploying, update the confirmation message link in the Google Form.
+
+**Check after every deploy** (both must hold; if not, connect the Git repo instead of drag-and-drop):
+```bash
+curl -sI https://YOUR-SITE/ | grep -i content-security-policy      # header present
+curl -s -o /dev/null -w "%{http_code}\n" https://YOUR-SITE/SECURITY_AUDIT.md   # 404
+```
+
+**Adding a third-party script, font, image host or API?** Add its origin to the Content-Security-Policy in `netlify.toml` **and** the `<meta http-equiv="Content-Security-Policy">` tag in `index.html`, `registered.html` and `404.html` (`node --test tests/` checks they match). Never add `'unsafe-inline'`; put new scripts and styles in files, not in the HTML.
+
+HSTS starts at one day (`max-age=86400`). After a week with no HTTPS problems, raise it to `max-age=31536000` in `netlify.toml`.
 
 ## Notes
-- `registered.html` can be opened by anyone who has the link — that's unavoidable with Google Forms. The email lookup on that page is the real check against the Sheet.
-- The lookup returns only "registered or not", the first name, and the status column — nothing else from the form. Set `enableEmailCheck: false` in `config.js` to turn it off.
+- `registered.html` can be opened by anyone who has the link — that's unavoidable with Google Forms, so it proves nothing. At check-in, check people against the Sheet.
+- The lookup on that page needs the email **and** the last 4 digits of the phone number from the form. A wrong number gets the same "not found" answer as an unknown email, so the lookup can't be used to find out who registered. It returns only "registered or not", the first name, and the status column — nothing else from the form.
+- Lookups are limited to 5 per email per hour and 60 per minute overall (`VERIFY_MAX_*` in `Code.gs`). Each lookup's outcome (never the email) is logged under **Apps Script → Executions**; a burst of `rate_limited_*` or `not_found` entries means someone is probing.
+- To switch the lookup off, set `ENABLE_VERIFY: false` in `Code.gs` and redeploy. `enableEmailCheck: false` in `config.js` only hides the box.
+
+## Security tests
+```bash
+node --test tests/
+```
+No packages needed (Node 18+). See `SECURITY_AUDIT.md` for the audit and what each test covers.
 - The logo in the nav is an SVG redraw of the Nexus of Nerds mark; swap in the official SVG if the design team has one.

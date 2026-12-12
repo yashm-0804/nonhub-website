@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: https:; connect-src 'self' https://script.google.com https://script.googleusercontent.com; object-src 'none'; base-uri 'self'; form-action 'self'" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>You're registered — NON HUB</title>
   <meta name="robots" content="noindex" />
@@ -25,13 +26,13 @@
       <svg class="brand__mark" viewBox="0 0 48 48" aria-hidden="true"><rect width="48" height="48" rx="14" fill="#E7FC47"/><path d="M15 33V15l18 18V15" fill="none" stroke="#131212" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="15" cy="33" r="4.4" fill="#131212"/><circle cx="33" cy="15" r="4.4" fill="#219841" stroke="#131212" stroke-width="2.2"/></svg>
       <span class="brand__word">NON <b>HUB</b></span>
     </a>
-    <a class="btn btn--glass nav__cta" href="index.html" style="margin-left:auto">← Back to home</a>
+    <a class="btn btn--glass nav__cta nav__cta--end" href="index.html">← Back to home</a>
   </header>
 
   <main>
     <div class="container confirm">
       <div class="check" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg></div>
-      <p class="pill glass" style="margin-top:28px"><span class="pill__dot"></span>Registration complete</p>
+      <p class="pill glass confirm__pill"><span class="pill__dot"></span>Registration complete</p>
       <h1>You're in. <span>See you at NON HUB.</span></h1>
       <p class="confirm__lead">Your registration form has been submitted. Once our team matches your payment, joining details are sent to the email address you used in the form.</p>
 
@@ -44,7 +45,7 @@
         </div>
       </div>
 
-      <div class="confirm__grid">
+      <div class="confirm__grid confirm__grid--single">
         <div class="card glass" data-spot>
           <h2>What happens next</h2>
           <ol class="next">
@@ -54,12 +55,14 @@
           </ol>
         </div>
 
-        <div class="card glass lookup" id="lookup" data-spot>
+        <div class="card glass lookup" id="lookup" data-spot hidden>
           <h2>Check your registration</h2>
-          <p style="color:var(--text-dim);margin-top:6px">Enter the email you used in the form.</p>
+          <p class="lookup__hint">Enter the email and the last 4 digits of the phone number you used in the form.</p>
           <form id="lookupForm" novalidate>
-            <label for="lookupEmail" style="position:absolute;left:-9999px">Email</label>
+            <label for="lookupEmail" class="sr-only">Email</label>
             <input id="lookupEmail" type="email" name="email" placeholder="you@college.edu" autocomplete="email" required />
+            <label for="lookupLast4" class="sr-only">Last 4 digits of your phone number</label>
+            <input id="lookupLast4" type="text" name="last4" placeholder="Last 4 digits of phone" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="off" required />
             <button class="btn btn--lime" type="submit">Check</button>
           </form>
           <p class="lookup__result" id="lookupResult" role="status"></p>
@@ -77,70 +80,6 @@
   <script src="assets/js/config.js"></script>
   <script src="assets/js/ui-sound.js"></script>
   <script src="assets/js/main.js"></script>
-  <script>
-  (function () {
-    var C = window.NON_HUB || {}, EV = C.event || {};
-    var home = location.origin + location.pathname.replace(/registered\.html$/, "");
-
-    // Add to Google Calendar
-    function gcal(iso) { return new Date(iso).toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, ""); }
-    var cal = document.getElementById("calBtn");
-    if (EV.startISO) {
-      var p = new URLSearchParams({
-        action: "TEMPLATE",
-        text: (EV.name || "NON HUB") + " — Nexus of Nerds mentorship",
-        dates: gcal(EV.startISO) + "/" + gcal(EV.endISO || EV.startISO),
-        details: "Mentorship programme by Nexus of Nerds. Bring your college ID and your questions for the Masters. " + home,
-        location: [EV.venue, EV.city].filter(Boolean).join(", ")
-      });
-      cal.href = "https://calendar.google.com/calendar/render?" + p.toString();
-    } else { cal.hidden = true; }
-
-    // WhatsApp share
-    var msg = "I just registered for NON HUB by Nexus of Nerds — a mentorship programme where college students learn from founders and industry Masters. Join me: " + home;
-    document.getElementById("shareBtn").href = "https://wa.me/?text=" + encodeURIComponent(msg);
-
-    // Email lookup (needs the Apps Script endpoint)
-    var box = document.getElementById("lookup");
-    if (!(C.enableEmailCheck && C.counterEndpoint)) {
-      box.hidden = true;
-      document.querySelector(".confirm__grid").style.gridTemplateColumns = "1fr";
-      document.querySelector(".confirm__grid").style.maxWidth = "560px";
-      return;
-    }
-    var form = document.getElementById("lookupForm");
-    var input = document.getElementById("lookupEmail");
-    var out = document.getElementById("lookupResult");
-    var btn = form.querySelector("button");
-
-    form.addEventListener("submit", function (e) {
-      e.preventDefault();
-      var email = input.value.trim();
-      out.className = "lookup__result";
-      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { out.classList.add("err"); out.textContent = "Please enter a valid email address."; return; }
-      btn.disabled = true; btn.textContent = "Checking…"; out.textContent = "";
-      var url = C.counterEndpoint + (C.counterEndpoint.indexOf("?") > -1 ? "&" : "?") + "action=verify&email=" + encodeURIComponent(email);
-      fetch(url).then(function (r) { return r.json(); }).then(function (d) {
-        if (!d || !d.ok) throw new Error((d && d.error) || "Lookup failed");
-        if (d.registered) {
-          var who = d.firstName ? d.firstName + ", y" : "Y";
-          if (d.status) {
-            out.classList.add(/verif|confirm|paid|approved/i.test(d.status) ? "ok" : "warn");
-            out.textContent = who + "ou're registered. Payment status: " + d.status + ".";
-          } else {
-            out.classList.add("ok");
-            out.textContent = who + "ou're registered for NON HUB. ✓";
-          }
-        } else {
-          out.classList.add("warn");
-          out.textContent = "We couldn't find that email yet. New entries can take a minute to appear — try again shortly, or check you used the same email in the form.";
-        }
-      }).catch(function () {
-        out.classList.add("err");
-        out.textContent = "Couldn't check right now. Your form is still submitted — please try again later.";
-      }).then(function () { btn.disabled = false; btn.textContent = "Check"; });
-    });
-  })();
-  </script>
+  <script src="assets/js/registered.js"></script>
 </body>
 </html>
