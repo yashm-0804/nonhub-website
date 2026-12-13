@@ -1,5 +1,7 @@
 # NON HUB — workshop website
 
+> **Studio-layout version.** A copy of the NON HUB site restructured after an agency-style reference, in the NON HUB palette: a top bar with menu, centred logo and live IST time; a centred condensed headline (Anton) with floating artwork drawn in SVG; a label column beside two-tone statements; a stats row and "Built for" chips; a horizontal Masters gallery; one lime panel with an accordion for the tracks and takeaways; an agenda schedule; a one-question-at-a-time FAQ (a plain list without JavaScript); and a large wordmark footer. Same content, config and scripts; the first screen still fits one viewport.
+
 Static site (HTML/CSS/JS, no build step) for **NON HUB**, a Nexus of Nerds mentorship programme where college students learn from **Masters**: founders who have built startups and professionals with real experience in their field.
 
 **Flow:** `index.html` → **Register** → Google Form (details + payment) → form's confirmation link → `registered.html`.
@@ -10,21 +12,23 @@ registered.html       Confirmation page shown after the form is submitted
 assets/js/config.js   ← every editable detail lives here (form link, date, fee, seats…)
 assets/js/main.js     Counter, countdown, nav, scroll effects
 assets/js/ui-sound.js Soft hover / click / scroll sound effects
+assets/js/enter.js    First-screen entrance (runs once on load)
 assets/css/style.css  Styles (Nexus of Nerds palette: #E7FC47 lime, #219841 green, #131212 ink)
 apps-script/Code.gs   Google Apps Script that serves the live count and the email lookup
-assets/img/nonhub-mark.svg  NON HUB logo mark (favicon); nonhub-og.png is the 512px PNG for link previews
+assets/img/non-mark.svg      Logo mark (vector redraw of the Nexus of Nerds mark, no wordmark); nonhub-mark.svg is the favicon tile and nonhub-og.png the 512px link-preview image
 ```
 
 **Design notes**
 - The first screen (hero, Register button, counter, scrolling tape) is sized in viewport-height units (`--u` = `1svh`, falling back to `1vh`), so it fills exactly one screen on any laptop or phone. Change spacing there with `calc(var(--u) * n)`, not pixels.
-- Logo: a lime tile with one continuous "N" line running from a starting dot to a green destination dot, meaning a student's path to a Master. It is used inline in the HTML and in `nonhub-mark.svg`.
-- Sound effects (`assets/js/ui-sound.js`, synthesised in the browser, no audio files): a faint blip when hovering buttons and links, a soft "tock" on click, an airy shimmer when hovering the entry pass, very quiet ticks while scrolling, and a gentle chime when a new section comes into view. Browsers only allow sound after the visitor's first click, tap or key press. The speaker button in the bottom-right corner mutes them, and the choice is remembered. Set `soundEffects: false` in `config.js` to remove them entirely. Change the overall volume with `master.gain.value` in `ui-sound.js`.
-- Interactive touches: cursor spotlight on cards (`data-spot`), 3D tilt on the ticket (`data-tilt`), magnetic Register buttons (`data-magnetic`), scroll progress bar, menu link highlighting for the section in view. All are switched off for touch screens and for people who turn on "reduce motion".
+- Logo: the Nexus of Nerds mark (two interlocking N shapes in a diamond) in its own green, without the "Nexus of Nerds" text. It is a vector redraw from a screenshot: replace assets/img/non-mark.svg and the inline <svg class="brand__mark"> with the official file if you have one.
+- Sound effects (`assets/js/ui-sound.js`, synthesised in the browser, no audio files): a faint blip when hovering buttons and links, a soft "tock" on click, an airy shimmer when hovering the entry pass, very quiet ticks while scrolling, and a gentle chime when a new section comes into view. Browsers only allow sound after the visitor's first click, tap or key press. The speaker button in the nav mutes them, and the choice is remembered. Set `soundEffects: false` in `config.js` to remove them entirely. Change the overall volume with `master.gain.value` in `ui-sound.js`.
+- Interactive touches: cursor spotlight on cards (`data-spot`), a glow on the entry pass, buttons that lift on hover and press on click, menu link highlighting for the section in view, and a one-time entrance for the first screen (`assets/js/enter.js`). A Pause motion button in the nav stops the tape and every other loop (the choice is remembered). Hover effects are off on touch screens, and all motion is off for people who turn on "reduce motion".
+- Layout rules (from the taste-skill polish): one container and one 12-column grid line shared by every split; each section after the first screen is one screen tall on desktop with its heading at the top; one heading size per level; one button height; no tilt and no fade-in-on-scroll. The close and the footer share one lime screen.
 
 ## 1. Fill in the details
 Open `assets/js/config.js` and replace every line marked `PLACEHOLDER`: form link, date/time, venue, fee, seat limit.
 
-**Announcing Masters:** add each one to `masters` in `config.js` (name, role, focus, optional photo and LinkedIn link). Until the list has entries, the page shows "Revealing soon" cards. Put photos in `assets/img/masters/` (square images work best).
+**Announcing Masters:** add each one to `masters` in `config.js` (name, role, focus, optional photo and LinkedIn link). Until the list has entries, the page shows "Revealing soon" cards. Put photos in `assets/img/masters/` (landscape 16:10 images work best).
 
 ## 2. Google Form setup
 1. Build the form (name, email, **phone** (the lookup checks its last 4 digits, so the header must contain "phone"), college, track: Engineer / Entrepreneur, payment UPI/QR + transaction ID or screenshot).

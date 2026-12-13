@@ -19,3 +19,6 @@
 .codex/
 .gemini/
 .mcp.json
+
+# taste-skill checker output (screenshots, Chrome profiles, gate state)
+.taste-skill/

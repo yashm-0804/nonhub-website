@@ -33,21 +33,27 @@
     C.masters.forEach(function (m) {
       if (!m || !m.name) return;
       var card = document.createElement(m.link ? "a" : "div");
-      card.className = "master glass";
-      card.setAttribute("data-spot", "");
+      card.className = "master";
       if (m.link) { card.href = m.link; card.target = "_blank"; card.rel = "noopener"; }
+      var tones = ["art-portrait--1", "art-portrait--2", "art-portrait--3", "art-portrait--4"];
       var ph = document.createElement("div");
-      ph.className = "master__photo";
+      ph.className = "master__photo" + (m.photo ? "" : " art-portrait " + tones[grid.children.length % 4]);
       if (m.photo) {
         var img = document.createElement("img");
         img.src = m.photo; img.alt = m.name; img.loading = "lazy";
         ph.appendChild(img);
       } else {
-        ph.textContent = m.name.split(/\s+/).map(function (w) { return w[0]; }).join("").slice(0, 2).toUpperCase();
+        var ini = document.createElement("span");
+        ini.className = "master__initials";
+        ini.textContent = m.name.split(/\s+/).map(function (w) { return w[0]; }).join("").slice(0, 2).toUpperCase();
+        ph.appendChild(ini);
       }
-      var h = document.createElement("h4"); h.textContent = m.name;
-      card.appendChild(ph); card.appendChild(h);
-      if (m.role) { var r = document.createElement("p"); r.textContent = m.role; card.appendChild(r); }
+      var cap = document.createElement("h3");
+      cap.className = "master__cap";
+      var nm = document.createElement("span"); nm.className = "master__name"; nm.textContent = m.name;
+      cap.appendChild(nm);
+      if (m.role) { var r = document.createElement("span"); r.className = "master__role"; r.textContent = m.role; cap.appendChild(r); }
+      card.appendChild(ph); card.appendChild(cap);
       if (m.focus) { var f = document.createElement("p"); f.className = "master__focus"; f.textContent = m.focus; card.appendChild(f); }
       grid.appendChild(card);
     });
@@ -60,29 +66,85 @@
 
   /* ---------- Nav: mobile menu, scrolled state, active section ---------- */
   var nav = document.getElementById("nav");
+  var bar = nav ? nav.querySelector(".nav__bar") : null;
   var toggle = document.getElementById("navToggle");
   var links = document.getElementById("navLinks");
   if (toggle && links) {
     var setOpen = function (open) {
       links.classList.toggle("is-open", open);
-      nav.classList.toggle("is-open", open);
+      if (bar) bar.classList.toggle("is-open", open);
+      document.body.classList.toggle("menu-open", open);
       toggle.setAttribute("aria-expanded", open ? "true" : "false");
+      toggle.setAttribute("aria-label", open ? "Close menu" : "Open menu");
     };
     toggle.addEventListener("click", function () { setOpen(!links.classList.contains("is-open")); });
-    links.addEventListener("click", function (e) { if (e.target.tagName === "A") setOpen(false); });
+    links.addEventListener("click", function (e) { if (e.target.closest && e.target.closest("a")) setOpen(false); });
+    document.addEventListener("keydown", function (e) {
+      if (e.key === "Escape" && links.classList.contains("is-open")) { setOpen(false); toggle.focus(); }
+    });
   }
 
-  var progress = document.getElementById("progress");
-  function onScroll() {
-    var y = window.scrollY;
-    if (nav) nav.classList.toggle("is-scrolled", y > 20);
-    if (progress) {
-      var max = document.documentElement.scrollHeight - window.innerHeight;
-      progress.style.transform = "scaleX(" + (max > 0 ? Math.min(y / max, 1) : 0) + ")";
-    }
+  /* ---------- Live IST clock in the top bar ---------- */
+  var clocks = $all("[data-clock]");
+  if (clocks.length) {
+    var paintClock = function () {
+      var t;
+      try { t = new Date().toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kolkata" }); }
+      catch (e) { t = ""; }
+      clocks.forEach(function (el) { if (t) el.textContent = t; });
+    };
+    paintClock();
+    setInterval(paintClock, 20000);
   }
-  window.addEventListener("scroll", onScroll, { passive: true });
-  onScroll();
+
+  /* ---------- FAQ: one question at a time (a plain list without JavaScript) ---------- */
+  $all("[data-carousel]").forEach(function (box) {
+    var items = $all(".qa__item", box);
+    if (items.length < 2) return;
+    var at = 0;
+    var navEl = document.createElement("div");
+    navEl.className = "qa__nav";
+    var prev = document.createElement("button"); prev.type = "button"; prev.className = "qa__btn"; prev.setAttribute("aria-label", "Previous question"); prev.textContent = "←";
+    var count = document.createElement("span"); count.className = "qa__count"; count.setAttribute("aria-live", "polite");
+    var next = document.createElement("button"); next.type = "button"; next.className = "qa__btn"; next.setAttribute("aria-label", "Next question"); next.textContent = "→";
+    navEl.appendChild(prev); navEl.appendChild(count); navEl.appendChild(next);
+    box.querySelector(".qa__list").insertAdjacentElement("afterend", navEl);
+    var pad2 = function (n) { return (n < 10 ? "0" : "") + n; };
+    var show = function (i) {
+      at = (i + items.length) % items.length;
+      items.forEach(function (li, k) { li.classList.toggle("is-active", k === at); });
+      count.textContent = pad2(at + 1) + " / " + pad2(items.length);
+    };
+    prev.addEventListener("click", function () { show(at - 1); });
+    next.addEventListener("click", function () { show(at + 1); });
+    box.addEventListener("keydown", function (e) {
+      if (e.key === "ArrowLeft") show(at - 1);
+      if (e.key === "ArrowRight") show(at + 1);
+    });
+    box.classList.add("is-carousel");
+    show(0);
+  });
+
+  /* ---------- Pause motion (nav button): stops the tape, glows and live dots ---------- */
+  var MOTION_KEY = "nonhub_motion";
+  var still = false;
+  try { still = localStorage.getItem(MOTION_KEY) === "still"; } catch (e) {}
+  function paintMotion() {
+    document.documentElement.classList.toggle("is-still", still);
+    $all("[data-motion-toggle]").forEach(function (b) {
+      b.setAttribute("aria-pressed", still ? "true" : "false");
+      b.setAttribute("aria-label", still ? "Play motion" : "Pause motion");
+      b.title = still ? "Play motion" : "Pause motion";
+    });
+  }
+  $all("[data-motion-toggle]").forEach(function (b) {
+    b.addEventListener("click", function () {
+      still = !still;
+      try { localStorage.setItem(MOTION_KEY, still ? "still" : "live"); } catch (e) {}
+      paintMotion();
+    });
+  });
+  paintMotion();
 
   // Highlight the menu link for the section in view
   if (links) {
@@ -128,7 +190,7 @@
     $all("[data-progress]").forEach(function (el) { el.style.width = Math.min(count / limit * 100, 100).toFixed(1) + "%"; });
     if (left === 0) {
       $all("[data-register]").forEach(function (a) {
-        if (!a.dataset.full) { a.dataset.full = "1"; a.textContent = "Seats full — join the waitlist"; }
+        if (!a.dataset.full) { a.dataset.full = "1"; a.textContent = "Seats full: join the waitlist"; }
       });
     }
   }
@@ -177,15 +239,16 @@
     var pad = function (n) { return String(n).padStart(2, "0"); };
     var tick = function () {
       var now = Date.now(), diff = Math.max(Math.floor((start - now) / 1000), 0);
-      var vals = { d: pad(Math.floor(diff / 86400)), h: pad(Math.floor(diff % 86400 / 3600)), m: pad(Math.floor(diff % 3600 / 60)), s: pad(diff % 60) };
+      var vals = { d: pad(Math.floor(diff / 86400)), h: pad(Math.floor(diff % 86400 / 3600)), m: pad(Math.floor(diff % 3600 / 60)) };
       cds.forEach(function (cd) {
         Object.keys(vals).forEach(function (k) { var el = cd.querySelector('[data-cd="' + k + '"]'); if (el) el.textContent = vals[k]; });
+        cd.classList.toggle("is-over", now >= start);
         var label = cd.querySelector("[data-cd-label]");
-        if (label && now >= start) label.textContent = now <= end ? "NON HUB is live now" : "That's a wrap — see you at the next one";
+        if (label && now >= start) label.textContent = now <= end ? "NON HUB is live now" : "That's a wrap. See you at the next one";
       });
       return now < start;
     };
-    if (tick()) { var iv = setInterval(function () { if (!tick()) clearInterval(iv); }, 1000); }
+    if (tick()) { var iv = setInterval(function () { if (!tick()) clearInterval(iv); }, 15000); }
   }
 
   /* ---------- Reactive effects ---------- */
@@ -200,41 +263,6 @@
     }, { passive: true });
   }
 
-  // 3D tilt on the ticket
-  if (finePointer && !reduceMotion) {
-    $all("[data-tilt]").forEach(function (el) {
-      el.addEventListener("pointermove", function (e) {
-        var r = el.getBoundingClientRect();
-        var x = (e.clientX - r.left) / r.width - .5, y = (e.clientY - r.top) / r.height - .5;
-        el.style.transform = "rotateY(" + (x * 10).toFixed(2) + "deg) rotateX(" + (-y * 10).toFixed(2) + "deg)";
-      });
-      el.addEventListener("pointerleave", function () { el.style.transform = ""; });
-    });
-
-    // Magnetic buttons
-    $all("[data-magnetic]").forEach(function (el) {
-      el.addEventListener("pointermove", function (e) {
-        var r = el.getBoundingClientRect();
-        var x = e.clientX - (r.left + r.width / 2), y = e.clientY - (r.top + r.height / 2);
-        el.style.transform = "translate(" + (x * .1).toFixed(1) + "px," + (y * .2).toFixed(1) + "px)";
-      });
-      el.addEventListener("pointerleave", function () { el.style.transform = ""; });
-    });
-  }
-
-  // Reveal on scroll, staggered within each group
-  if ("IntersectionObserver" in window && !reduceMotion) {
-    var targets = $all("main .card, main .master, main .section__head, main .split__head");
-    var io = new IntersectionObserver(function (entries) {
-      entries.forEach(function (e) { if (e.isIntersecting) { e.target.classList.add("is-in"); io.unobserve(e.target); } });
-    }, { threshold: 0.12 });
-    targets.forEach(function (el) {
-      var sibs = el.parentElement ? Array.prototype.indexOf.call(el.parentElement.children, el) : 0;
-      el.style.setProperty("--d", Math.min(sibs, 5) * 0.07 + "s");
-      el.classList.add("reveal");
-      io.observe(el);
-    });
-  }
 
   /* Exposed for the confirmation page and for testing */
   window.NON_HUB_API = { fetchCount: fetchCount, refresh: refresh, setCount: setCount };

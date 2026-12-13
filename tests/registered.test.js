@@ -80,7 +80,7 @@ test("an HTTP error response is never shown as registered", async () => {
 /* ---------- B6: no email in the URL when JavaScript is off ---------- */
 
 test("the lookup box ships hidden in the HTML, so it can't be submitted without JavaScript", () => {
-  assert.match(HTML, /<div class="card glass lookup" id="lookup"[^>]*\shidden[\s>]/);
+  assert.match(HTML, /<div class="[^"]*\blookup\b[^"]*" id="lookup"[^>]*\shidden[\s>]/);
 });
 
 test("the page layout defaults to a single column for when the lookup stays hidden", () => {

@@ -6,7 +6,7 @@
  *   scroll                  very quiet ticks, like scroll-wheel notches
  *   enter a new section     gentle two-note chime
  * Browsers only allow sound after the visitor's first click, tap or key press,
- * so nothing plays before that. A speaker button (bottom-right) mutes everything;
+ * so nothing plays before that. A speaker button in the nav mutes everything;
  * the choice is remembered. Turn the feature off with soundEffects: false in config.js.
  */
 (function () {
@@ -78,7 +78,7 @@
   }, true);
 
   /* ---------- hovers (mouse only) ---------- */
-  var hoverable = ".btn, .nav__links a, .faq summary, .chips li, .footer ul a, .brand";
+  var hoverable = ".btn, .icon-btn, .menu a, .offer summary, .qa__btn, .chips li, .master, .closing__links a, .brand";
   var lastHover = 0;
   document.addEventListener("pointerover", function (e) {
     if (e.pointerType !== "mouse" || !e.target.closest) return;
@@ -103,7 +103,7 @@
 
   /* ---------- scrolling ---------- */
   var lastY = window.scrollY, acc = 0, lastTick = 0;
-  var sections = Array.prototype.map.call(document.querySelectorAll(".nav__links a[href^='#']"), function (a) {
+  var sections = Array.prototype.map.call(document.querySelectorAll(".menu a[href^='#']"), function (a) {
     return document.getElementById(a.getAttribute("href").slice(1));
   }).filter(Boolean);
   function currentSection() {
@@ -125,13 +125,13 @@
   /* ---------- mute toggle ---------- */
   var btn = document.createElement("button");
   btn.type = "button";
-  btn.className = "sfx-toggle glass";
+  btn.className = "sfx-toggle icon-btn";
   btn.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5 6 9H2v6h4l5 4V5z"/>' +
     '<path class="sfx-waves" d="M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/>' +
     '<path class="sfx-x" d="m16 9 6 6m0-6-6 6"/></svg>';
   function paint() {
     btn.setAttribute("aria-pressed", on ? "true" : "false");
-    btn.setAttribute("aria-label", on ? "Sound effects on — click to mute" : "Sound effects off — click to turn on");
+    btn.setAttribute("aria-label", on ? "Mute sound effects" : "Turn on sound effects");
     btn.title = on ? "Sound effects on" : "Sound effects off";
   }
   btn.addEventListener("click", function () {
@@ -141,5 +141,7 @@
     if (on) { ensure(); setTimeout(function () { play("chime"); }, 30); }
   });
   paint();
-  document.body.appendChild(btn);
+  var slot = document.querySelector("[data-sfx-slot]");
+  if (slot) slot.appendChild(btn);
+  else { btn.classList.add("sfx-toggle--float"); document.body.appendChild(btn); }
 })();
