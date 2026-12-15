@@ -83,7 +83,7 @@ window.NON_HUB = {
     },
     refundWindow: "[Student cancellation window, e.g. up to N days before the event]",
     refundAmount: "[Amount refunded for a cancellation inside that window, e.g. 100% / N%]",
-    refundTimeline: "5 to 7 working days to the original payment method",
+    refundTimeline: "[Refund timeline, e.g. 5 to 7 working days to the original payment method]",
     retentionPeriod: "[Retention period, e.g. unpaid sign-ups deleted N days after the event; attendee records kept until DATE]",
     lastUpdated: "[Date, e.g. 16 December 2026]",
     governingCity: "[City whose courts have jurisdiction]"
