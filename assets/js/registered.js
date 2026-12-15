@@ -22,29 +22,42 @@
   document.getElementById("shareBtn").href = "https://wa.me/?text=" + encodeURIComponent(msg);
 
   // Arriving from the registration form: show the registration ID and what happens next.
-  // Only the ID and a status word come through the URL, never personal details.
+  // Only the ID and a status word come through the URL, never personal details. Anyone can type
+  // those into a URL, so the page only says "you're in" for a well-formed ID AND a known status,
+  // and it words "submitted" as "received": the real status is whatever the lookup says.
   var q = new URLSearchParams(location.search || "");
   var ref = String(q.get("ref") || "").toUpperCase(), st = q.get("s");
+  var validRef = /^NH-[A-Z0-9]{6}$/.test(ref);
+  var known = validRef && (st === "paid" || st === "submitted");
   function setText(id, text) { var el = document.getElementById(id); if (el) el.textContent = text; }
-  if (/^NH-[A-Z0-9]{6}$/.test(ref)) {
+  function setTitle(first, second) {
+    var title = document.getElementById("confirmTitle");
+    if (!title || !title.firstChild || !title.querySelector) return;
+    title.firstChild.nodeValue = first + " ";
+    var span = title.querySelector("span");
+    if (span) span.textContent = second;
+  }
+  if (validRef) {
     setText("rid", ref);
     var ridBox = document.getElementById("ridBox");
     if (ridBox) ridBox.hidden = false;
   }
-  if (st === "paid") {
+  if (known && st === "paid") {
+    setTitle("You're in.", "See you at NON HUB.");
     setText("confirmPill", "Payment verified");
     setText("confirmLead", "Your place is confirmed. We've emailed your registration ID; the joining link and the WhatsApp group follow before the event.");
     setText("nextOne", "Your payment is verified and your place is confirmed.");
-  } else if (st === "submitted") {
+  } else if (known) {
+    setTitle("Registration received.", "We're checking your payment.");
     setText("confirmPill", "Payment submitted");
     setText("confirmLead", "We've got your UPI transaction ID. We match it with our bank record, usually within 24 hours, and email you as soon as your place is confirmed.");
     setText("nextOne", "We match your transaction ID with our bank record, usually within 24 hours.");
-    var title = document.getElementById("confirmTitle");
-    if (title && title.firstChild && title.querySelector) {
-      title.firstChild.nodeValue = "Almost there. ";
-      var span = title.querySelector("span");
-      if (span) span.textContent = "We're checking your payment.";
-    }
+  } else {
+    // Neutral: opened directly, or with a missing or altered link. No claims, no counter, no tick.
+    var tick = document.querySelector ? document.querySelector(".check") : null;
+    if (tick) tick.hidden = true;
+    var counter = document.querySelector ? document.querySelector(".confirm .counter") : null;
+    if (counter && counter.parentNode) counter.parentNode.removeChild(counter);
   }
 
   // Email lookup (needs the Apps Script endpoint). The box ships hidden in the HTML,
@@ -66,6 +79,25 @@
   var out = document.getElementById("lookupResult");
   var btn = form.querySelector("button");
 
+  // POST as text/plain JSON (Apps Script can't answer a CORS preflight). Nothing personal goes in a URL.
+  // 20 s timeout; one automatic retry after a short pause when the server says "busy" (nothing was done).
+  function postJson(body, attempt) {
+    var ctl = typeof AbortController === "function" ? new AbortController() : null;
+    var timer = ctl && typeof setTimeout === "function" ? setTimeout(function () { ctl.abort(); }, 20000) : null;
+    var opts = { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify(body) };
+    if (ctl) opts.signal = ctl.signal;
+    return fetch(C.counterEndpoint, opts).then(function (r) {
+      if (timer) clearTimeout(timer);
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      return r.json();
+    }, function (e) { if (timer) clearTimeout(timer); throw e; }).then(function (d) {
+      if (d && d.error === "busy" && !attempt && typeof setTimeout === "function") {
+        return new Promise(function (res) { setTimeout(res, 1200 + Math.random() * 800); }).then(function () { return postJson(body, 1); });
+      }
+      return d;
+    });
+  }
+
   form.addEventListener("submit", function (e) {
     e.preventDefault();
     var email = input.value.trim();
@@ -74,14 +106,10 @@
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { out.classList.add("err"); out.textContent = "Please enter a valid email address."; return; }
     if (!/^[0-9]{4}$/.test(last4)) { out.classList.add("err"); out.textContent = "Please enter the last 4 digits of your phone number."; return; }
     btn.disabled = true; btn.textContent = "Checking…"; out.textContent = "";
-    var url = C.counterEndpoint + (C.counterEndpoint.indexOf("?") > -1 ? "&" : "?") + "action=verify&email=" + encodeURIComponent(email) + "&last4=" + encodeURIComponent(last4);
-    fetch(url).then(function (r) {
-      if (!r.ok) throw new Error("HTTP " + r.status);
-      return r.json();
-    }).then(function (d) {
+    postJson({ action: "verify", email: email, last4: last4 }).then(function (d) {
       if (d && d.error === "rate_limited") {
         out.classList.add("warn");
-        out.textContent = "Too many checks right now. Please wait a while and try again.";
+        out.textContent = "Too many checks right now. Please try again later.";
         return;
       }
       if (!d || !d.ok) throw new Error((d && d.error) || "Lookup failed");

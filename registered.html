@@ -4,8 +4,9 @@
   <meta charset="UTF-8" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://checkout.razorpay.com https://cdn.razorpay.com; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: https:; connect-src 'self' https://script.google.com https://script.googleusercontent.com https://api.razorpay.com https://lumberjack.razorpay.com; frame-src https://api.razorpay.com https://checkout.razorpay.com; object-src 'none'; base-uri 'self'; form-action 'self'" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>You're registered — NON HUB</title>
+  <title>Your registration — NON HUB</title>
   <meta name="robots" content="noindex" />
+  <link rel="canonical" href="https://nonhub.netlify.app/registered.html" />
   <meta name="theme-color" content="#081C10" />
   <link rel="icon" href="favicon.ico" sizes="48x48" />
   <link rel="icon" type="image/svg+xml" href="assets/img/favicon.svg?v=2" />
@@ -32,9 +33,9 @@
   <main>
     <div class="container confirm">
       <div class="check" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg></div>
-      <p class="pill confirm__pill"><span class="pill__dot"></span><span id="confirmPill">Registration complete</span></p>
-      <h1 id="confirmTitle">You're in. <span>See you at <span class="nowrap">NON HUB.</span></span></h1>
-      <p class="confirm__lead" id="confirmLead">Your registration is in. Joining details are sent to the email address you used in the form.</p>
+      <p class="pill confirm__pill"><span class="pill__dot"></span><span id="confirmPill">Registration status</span></p>
+      <h1 id="confirmTitle">Check your registration. <span>Your status, any time.</span></h1>
+      <p class="confirm__lead" id="confirmLead">Enter the email and phone digits you registered with to see where things stand. Joining details are sent to the email address you used in the form.</p>
       <p class="rid" id="ridBox" hidden>Registration ID <b id="rid"></b></p>
 
       <div class="counter" aria-live="polite" data-hide-zero hidden>
@@ -77,6 +78,7 @@
       </div>
     </div>
   </main>
+  <footer class="container closing__legal reg-foot"><nav aria-label="Legal"><a href="privacy.html">Privacy</a> · <a href="terms.html">Terms</a> · <a href="refund.html">Refunds</a> · <a href="contact.html">Contact</a></nav></footer>
 
   <script src="assets/js/config.js"></script>
   <script src="assets/js/ui-sound.js"></script>

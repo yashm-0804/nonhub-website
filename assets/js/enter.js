@@ -4,5 +4,4 @@
   var html = document.documentElement;
   if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
   html.classList.add("m-enter");
-  setTimeout(function () { html.classList.add("m-enter-done"); }, 1800);
 })();

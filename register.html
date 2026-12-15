@@ -6,6 +6,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Register — NON HUB</title>
   <meta name="description" content="Register for NON HUB, a one-day online mentorship programme for college students by Nexus of Nerds." />
+  <link rel="canonical" href="https://nonhub.netlify.app/register.html" />
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="Register for NON HUB" />
+  <meta property="og:description" content="Register for NON HUB, a one-day online mentorship programme for college students by Nexus of Nerds." />
+  <meta property="og:url" content="https://nonhub.netlify.app/register.html" />
+  <meta property="og:image" content="https://nonhub.netlify.app/assets/img/nonhub-og.png" />
   <meta name="theme-color" content="#081C10" />
   <link rel="icon" href="favicon.ico" sizes="48x48" />
   <link rel="icon" type="image/svg+xml" href="assets/img/favicon.svg?v=2" />
@@ -50,10 +56,11 @@
       <!-- ============ The form ============ -->
       <section class="reg__card" aria-labelledby="reg-heading">
         <h2 class="sr-only" id="reg-heading">Registration form</h2>
+        <p class="reg__soon" id="regClosed" hidden><b>Registration opens soon.</b> Follow Nexus of Nerds for the announcement.</p>
         <noscript><p class="reg__alert">Registration needs JavaScript. Please turn it on, or open this page in another browser.</p></noscript>
-        <p class="reg__alert" id="regAlert" role="alert" hidden></p>
+        <p class="reg__alert" id="regAlert" role="alert" tabindex="-1" hidden></p>
 
-        <form id="regForm" class="reg__form" novalidate>
+        <form id="regForm" class="reg__form" novalidate hidden>
           <!-- Bot trap: people never see or fill this. -->
           <div class="hp" aria-hidden="true"><label for="website">Website</label><input id="website" name="website" type="text" tabindex="-1" autocomplete="off" /></div>
 
@@ -73,7 +80,7 @@
               </div>
               <div class="field">
                 <label for="f-phone">WhatsApp number</label>
-                <div class="field__prefix"><span aria-hidden="true">+91</span><input id="f-phone" name="phone" type="tel" inputmode="numeric" autocomplete="tel-national" maxlength="14" required aria-describedby="h-phone e-phone" /></div>
+                <div class="field__prefix"><span aria-hidden="true">+91</span><input id="f-phone" name="phone" type="tel" inputmode="numeric" autocomplete="tel-national" maxlength="20" required aria-describedby="h-phone e-phone" /></div>
                 <p class="field__hint" id="h-phone">For event updates only.</p>
                 <p class="field__err" id="e-phone"></p>
               </div>
@@ -125,7 +132,7 @@
             <p data-config="terms">Your place is confirmed once your payment is verified. The fee covers all live sessions and a certificate.</p>
           </details>
           <div class="field">
-            <label class="check-line"><input type="checkbox" name="terms" required aria-describedby="e-terms" /><span>My details are correct, and I agree to the terms and refund policy.</span></label>
+            <label class="check-line"><input type="checkbox" name="terms" required aria-describedby="e-terms" /><span>My details are correct, and I agree to the <a href="terms.html">terms</a> and <a href="refund.html">refund policy</a>.</span></label>
             <p class="field__err" id="e-terms"></p>
           </div>
           <button class="btn btn--lime reg__submit" type="submit" id="regSubmit">Register and pay <span data-config="event.fee">₹499</span> <span class="btn__arrow" aria-hidden="true">→</span></button>
@@ -142,8 +149,8 @@
           </dl>
 
           <div class="pay-opt" id="payOnline" hidden>
-            <h3>UPI, cards, net banking or wallets</h3>
-            <p>Instant confirmation. Payments are handled by Razorpay; your card and UPI details never reach us.</p>
+            <h3>Pay online</h3>
+            <p>Instant confirmation. Payments are handled by Razorpay; your payment details never reach us.</p>
             <button class="btn btn--lime" type="button" id="payBtn">Pay <span id="payBtnAmount">₹499</span> <span class="btn__arrow" aria-hidden="true">→</span></button>
           </div>
 
@@ -178,6 +185,7 @@
       </section>
     </div>
   </main>
+  <footer class="container closing__legal reg-foot"><nav aria-label="Legal"><a href="privacy.html">Privacy</a> · <a href="terms.html">Terms</a> · <a href="refund.html">Refunds</a> · <a href="contact.html">Contact</a></nav></footer>
 
   <script src="assets/js/config.js"></script>
   <script src="assets/js/ui-sound.js"></script>
