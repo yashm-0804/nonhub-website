@@ -1,7 +1,22 @@
+# Build gate: Netlify runs the tests before every deploy; a failing test fails the build and the previous deploy stays live.
+# publish "." = the repo root, as before: the build copies nothing and adds no files, so what is served is unchanged
+# (repo-only paths stay 404 through the redirects below).
+# Keep [build] above the first [[headers]]: tests/headers.test.js uses a minimal parser that attaches bare keys to the
+# table before them.
+# Node: Netlify's default build image (Ubuntu 24.04) ships Node 24 (docs.netlify.com/build/configure-builds/available-software-at-build-time/,
+# checked 2026-12-16). NODE_VERSION is pinned so a future image change cannot alter the test run
+# (docs.netlify.com/build/configure-builds/manage-dependencies/, checked 2026-12-16).
+[build]
+  publish = "."
+  command = "node --test"
+
+[build.environment]
+  NODE_VERSION = "24"
+
 # Netlify settings for the NON HUB site (publish directory = this folder, no build step).
 # Security headers: see SECURITY_AUDIT.md (B2). Keep the Content-Security-Policy below in sync with the
 # <meta http-equiv="Content-Security-Policy"> tag in index.html, registered.html and 404.html
-# and register.html (the meta copy leaves out frame-ancestors, which browsers ignore in <meta>). `node --test tests/` checks this.
+# and register.html (the meta copy leaves out frame-ancestors, which browsers ignore in <meta>). `node --test` checks this.
 # Razorpay (online payment on register.html) needs: script checkout/cdn.razorpay.com, frames api/checkout.razorpay.com,
 # connections api.razorpay.com and lumberjack.razorpay.com (its error reporting). Nothing else was opened up.
 
