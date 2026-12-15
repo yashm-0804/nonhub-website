@@ -131,9 +131,12 @@ test("register: a confirmed email cannot register twice", () => {
   assert.equal(g.state.values.length, 2);
 });
 
-test("register: an unfinished earlier attempt is reused, not duplicated, and its old token stops working", () => {
+// F2 (round 2): the row is only reusable without its token once it has been idle for CONFIG.PENDING_REUSE_MINUTES
+// (the old test re-registered instantly, which is exactly the overwrite hole). More F2 cases: tests/hardening-r2.test.js.
+test("register: an abandoned earlier attempt is reused, not duplicated, and its old token stops working", () => {
   const g = fresh();
   const first = reg(g).body;
+  g.state.now += (g.ctx.CONFIG.PENDING_REUSE_MINUTES + 1) * 60 * 1000;
   const second = reg(g, { college: "IIT Bombay" }).body;
   assert.equal(second.registrationId, first.registrationId);
   assert.equal(g.state.values.length, 2, "still one row");

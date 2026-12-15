@@ -13,7 +13,10 @@
  *
  *   GET  ?action=count                            → { ok, count }            confirmed seats
  *   GET  ?action=verify&email=…&last4=1234        → { ok, registered, firstName, status }
- *   POST {action:"register", …form fields}        → { ok, registrationId, token, amount, razorpay, upi }
+ *   POST {action:"register", …form fields, token?} → { ok, registrationId, token, amount, razorpay, upi }
+ *        token (optional, 64 hex): the one returned by an earlier register; lets the owner of a "Pending payment"
+ *        row edit it. Without it, an existing pending row is only reusable once abandoned; otherwise
+ *        → { ok:false, error:'pending_exists' }.
  *   POST {action:"order",   registrationId, token}→ { ok, orderId, amount, currency, keyId }
  *   POST {action:"confirm", registrationId, token, orderId, paymentId, signature} → { ok, status }
  *   POST {action:"utr",     registrationId, token, utr} → { ok, status }
@@ -46,6 +49,9 @@ var CONFIG = {
   REGISTER_MAX_PER_EMAIL_PER_HOUR: 5,
   REGISTER_MAX_PER_MINUTE: 30,
   PAY_MAX_PER_REG_PER_HOUR: 20,
+  PENDING_REUSE_MINUTES: 15,      // a 'Pending payment' row idle this long may be re-registered by someone without its token
+  RECONCILE_MAX_AGE_HOURS: 48,    // reconcilePayments only polls orders younger than this
+  RECONCILE_MAX_PER_RUN: 40,      // ...and makes at most this many Razorpay calls per run
   SEND_CONFIRMATION_EMAIL: true,  // emails the person when their seat is confirmed
   MAX_BODY_BYTES: 8000
 };
@@ -57,7 +63,16 @@ var COLUMNS = [
   'Payment method', 'Amount (INR)', 'Razorpay order ID', 'Razorpay payment ID', 'UPI transaction ID (UTR)',
   'Paid at', 'Token hash', 'Notes'
 ];
+var HOUR_MS = 3600000;
 var STATUSES = ['Pending payment', 'Payment submitted', 'Paid', 'Verified', 'Rejected', 'Cancelled'];
+
+// The ONLY moves the code may make on Status. Paid / Verified / Rejected / Cancelled are final for the code:
+// only the owner, editing the Sheet by hand, changes them (onSheetEdit reacts to that, it does not write Status).
+var TRANSITIONS = {
+  'Pending payment': ['Payment submitted', 'Paid', 'Cancelled', 'Rejected'],
+  'Payment submitted': ['Verified', 'Rejected', 'Paid'],
+  'Paid': [], 'Verified': [], 'Rejected': [], 'Cancelled': []
+};
 
 // Allowed values for the choice fields. Keep in sync with register.html.
 var CHOICES = {
@@ -183,9 +198,11 @@ function register_(d) {
   if (limited === 'busy') return out_('register', 'busy', { ok: false, error: 'busy' });
   if (limited) return out_('register', 'rate_limited_' + limited, { ok: false, error: 'rate_limited' });
 
+  var tokenIn = /^[a-f0-9]{64}$/.test(String(d.token || '')) ? String(d.token) : '';   // optional; anything else = absent
+
   return withLock_(function () {
     var t = table_();
-    var held = 0, pendingRow = -1;
+    var held = 0, pending = [];
     for (var i = 0; i < t.rows.length; i++) {
       var st = t.get(i, 'Status');
       if (inList_(st, CONFIG.HOLD_STATUSES)) {
@@ -194,14 +211,30 @@ function register_(d) {
           return out_('register', 'duplicate', { ok: false, error: 'already_registered' });
         }
       } else if (st === 'Pending payment' && String(t.get(i, 'Email')).trim().toLowerCase() === f.email) {
-        pendingRow = i;   // an unfinished earlier attempt: reuse its row instead of adding another
+        pending.push(i);   // an unfinished earlier attempt
       }
     }
     if (CONFIG.SEAT_LIMIT > 0 && held >= CONFIG.SEAT_LIMIT) return out_('register', 'full', { ok: false, error: 'full' });
 
+    // An existing pending row is only touched by its owner (matching token) or once it is abandoned.
+    var pendingRow = -1, abandoned = false;
+    if (pending.length) {
+      if (tokenIn) {
+        for (var p = 0; p < pending.length; p++) {
+          if (safeEqual_(t.get(pending[p], 'Token hash'), sha256_(tokenIn))) { pendingRow = pending[p]; break; }
+        }
+      }
+      if (pendingRow < 0) {
+        pendingRow = pending[pending.length - 1];
+        var gate = reusable_(t, pendingRow);
+        if (gate === 'paid') return out_('register', 'duplicate_paid', { ok: false, error: 'already_registered' });
+        if (gate !== 'ok') return out_('register', 'pending_exists', { ok: false, error: 'pending_exists' });
+        abandoned = true;
+      }
+    }
+
     var token = newToken_();
     var values = {
-      'Status': 'Pending payment',
       'Full name': f.name, 'Email': f.email, 'WhatsApp phone': f.phone,
       'College': f.college, 'Degree': f.degree, 'Year of study': f.year, 'Track': f.track,
       'Agreed to terms': 'Yes',
@@ -209,16 +242,18 @@ function register_(d) {
     };
     var regId;
     if (pendingRow >= 0) {
+      // Never touches 'Razorpay order ID': one registration keeps one Razorpay order for its whole life.
       regId = t.get(pendingRow, 'Registration ID');
-      values['Razorpay order ID'] = '';
+      values['Created at'] = stamp_();   // doubles as "last activity" for the abandoned check and reconcile's age limit
       t.update(pendingRow, values);
     } else {
       regId = newRegId_(t);
+      values['Status'] = 'Pending payment';
       values['Registration ID'] = regId;
       values['Created at'] = stamp_();
       t.append(values);
     }
-    return out_('register', pendingRow >= 0 ? 'updated' : 'created', {
+    return out_('register', pendingRow < 0 ? 'created' : (abandoned ? 'reused' : 'updated'), {
       ok: true,
       registrationId: regId,
       token: token,
@@ -227,6 +262,21 @@ function register_(d) {
       upi: !!CONFIG.ENABLE_UPI
     });
   });
+}
+
+// Can a 'Pending payment' row be taken over by someone who does not hold its token?
+// 'ok' = abandoned and not paid · 'paid' = Razorpay says it was paid (row is now marked Paid) · 'exists' = leave it alone.
+// Fails closed: anything unclear is 'exists'.
+function reusable_(t, i) {
+  var idle = Date.now() - stampMs_(t.get(i, 'Created at'));
+  if (!(idle > CONFIG.PENDING_REUSE_MINUTES * 60000)) return 'exists';   // recent, or an unreadable stamp
+  var orderId = t.get(i, 'Razorpay order ID');
+  if (!orderId) return 'ok';
+  if (!hasRazorpay_() || !/^order_[A-Za-z0-9]+$/.test(orderId)) { log_('register', 'pending_unverifiable'); return 'exists'; }
+  var got = fetchCaptured_(orderId);   // the one Razorpay call this path makes
+  if (!got) { log_('register', 'pending_check_failed'); return 'exists'; }
+  if (!got.payment) return 'ok';
+  return markPaid_(t, i, String(got.payment.id)) >= 0 ? 'paid' : 'exists';
 }
 
 // Server-side validation. Every field is checked here, whatever the browser did.
@@ -265,7 +315,10 @@ function validate_(d) {
    Payments
    ===================================================================== */
 
-// Creates a Razorpay order for the fixed fee and stores its ID on the registration row.
+// Gives the registration its ONE Razorpay order for the fixed fee. The first call creates it and stores its ID;
+// every later call returns that same order (or, if it was already paid, marks the row Paid). A second order is never
+// created, so a payment can never be orphaned and nobody pays twice.
+// The lock is held across the Razorpay call on purpose: two simultaneous clicks must not both create an order.
 function order_(d) {
   if (!hasRazorpay_()) return out_('order', 'unavailable', { ok: false, error: 'online_payment_unavailable' });
   var a = authed_(d);
@@ -282,21 +335,44 @@ function order_(d) {
     if (CONFIG.SEAT_LIMIT > 0 && heldSeats_(t) >= CONFIG.SEAT_LIMIT) return out_('order', 'full', { ok: false, error: 'full' });
 
     var keys = rzpKeys_();
-    var res = rzp_('post', '/v1/orders', {
+    var existing = t.get(i, 'Razorpay order ID');
+    if (existing) {
+      var o = rzp_('get', '/v1/orders/' + encodeURIComponent(existing));
+      if (!o || o.id !== existing) return out_('order', 'rzp_error', { ok: false, error: 'payment_error' });
+      if (!orderMatches_(o, a.regId)) return out_('order', 'order_mismatch', { ok: false, error: 'payment_error' });
+      if (o.status === 'paid') {
+        var got = fetchCaptured_(existing);
+        if (!got || !got.payment) return out_('order', 'paid_unmatched', { ok: false, error: 'payment_error' });
+        var res = applyPayment_(t, i, String(got.payment.id));
+        return out_('order', 'paid_found', res === 'paid' ? { ok: true, status: 'Paid', paid: true } : { ok: false, error: 'not_payable' });
+      }
+      if (o.status !== 'created' && o.status !== 'attempted') return out_('order', 'order_state', { ok: false, error: 'payment_error' });
+      t.update(i, { 'Created at': stamp_() });   // activity marker: keeps this row "recent" while the person pays
+      return out_('order', 'reused', { ok: true, orderId: existing, amount: o.amount, currency: 'INR', keyId: keys.id });
+    }
+
+    var res2 = rzp_('post', '/v1/orders', {
       amount: CONFIG.FEE_INR * 100,
       currency: 'INR',
       receipt: a.regId,
       notes: { registration_id: a.regId }
     });
-    if (!res || !res.id) return out_('order', 'rzp_error', { ok: false, error: 'payment_error' });
-    t.update(i, { 'Razorpay order ID': res.id, 'Payment method': 'Razorpay' });
+    if (!res2 || !res2.id) return out_('order', 'rzp_error', { ok: false, error: 'payment_error' });
+    t.update(i, { 'Razorpay order ID': res2.id, 'Payment method': 'Razorpay', 'Created at': stamp_() });
     return out_('order', 'created', {
-      ok: true, orderId: res.id, amount: res.amount, currency: 'INR', keyId: keys.id
+      ok: true, orderId: res2.id, amount: res2.amount, currency: 'INR', keyId: keys.id
     });
   });
 }
 
+// The order Razorpay returned really is this registration's order for the full fee.
+function orderMatches_(o, regId) {
+  var mine = o.receipt === regId || (o.notes && o.notes.registration_id === regId);
+  return !!mine && Number(o.amount) === CONFIG.FEE_INR * 100;
+}
+
 // Verifies the signature Razorpay Checkout returns (HMAC-SHA256 of "order_id|payment_id" with the secret).
+// The payment is accepted only for the order stored on the row, which order_ created for exactly this registration.
 function confirm_(d) {
   if (!hasRazorpay_()) return out_('confirm', 'unavailable', { ok: false, error: 'online_payment_unavailable' });
   var a = authed_(d);
@@ -311,10 +387,11 @@ function confirm_(d) {
     if (i < 0) return out_('confirm', 'not_found', { ok: false, error: 'not_found' });
     var st = t.get(i, 'Status');
     if (inList_(st, ['Paid', 'Verified'])) return out_('confirm', 'already_paid', { ok: true, status: st });
-    if (t.get(i, 'Razorpay order ID') !== orderId) return out_('confirm', 'order_mismatch', { ok: false, error: 'not_verified' });
+    var stored = t.get(i, 'Razorpay order ID');
+    if (!stored || !safeEqual_(stored, orderId)) return out_('confirm', 'order_mismatch', { ok: false, error: 'not_verified' });
     var expected = hmacHex_(orderId + '|' + paymentId, rzpKeys_().secret);
     if (!safeEqual_(expected, sig)) return out_('confirm', 'bad_signature', { ok: false, error: 'not_verified' });
-    markPaid_(t, i, paymentId);
+    if (applyPayment_(t, i, paymentId) !== 'paid') return out_('confirm', 'not_payable', { ok: false, error: 'not_payable' });
     return out_('confirm', 'paid', { ok: true, status: 'Paid', registrationId: a.regId });
   });
 }
@@ -339,41 +416,102 @@ function utr_(d) {
     var used = t.find('UPI transaction ID (UTR)', utr);
     if (used >= 0 && used !== i) return out_('utr', 'utr_reused', { ok: false, error: 'utr_used' });
     if (st === 'Pending payment' && CONFIG.SEAT_LIMIT > 0 && heldSeats_(t) >= CONFIG.SEAT_LIMIT) return out_('utr', 'full', { ok: false, error: 'full' });
-    t.update(i, { 'Status': 'Payment submitted', 'Payment method': 'UPI', 'UPI transaction ID (UTR)': utr });
+    if (setStatus_(t, i, 'Payment submitted', { 'Payment method': 'UPI', 'UPI transaction ID (UTR)': utr }) < 0) {
+      return out_('utr', 'bad_status', { ok: false, error: 'not_payable' });
+    }
     return out_('utr', 'submitted', { ok: true, status: 'Payment submitted', registrationId: a.regId });
   });
 }
 
+// Moves a row to Paid (if the status machine allows it). Returns the row's index (it can move if a human
+// re-sorted the Sheet), or -1 when the move is not allowed and nothing was written.
 function markPaid_(t, i, paymentId) {
-  t.update(i, { 'Status': 'Paid', 'Razorpay payment ID': paymentId, 'Paid at': stamp_() });
+  var j = setStatus_(t, i, 'Paid', { 'Razorpay payment ID': paymentId, 'Paid at': stamp_() });
+  if (j < 0) return -1;
   CacheService.getScriptCache().remove('count');
-  sendConfirmation_(t, i);
+  sendConfirmation_(t, j);
+  return j;
+}
+
+// A payment Razorpay has captured (or whose signature we verified) for this row's order.
+// 'paid' = row is now Paid · 'already_paid' = nothing to do · 'needs_review' = the row is Rejected/Cancelled (or odd):
+// the status is NOT changed, a note is written for the owner and 'needs_review' is logged, so money is never ignored silently.
+function applyPayment_(t, i, paymentId) {
+  var st = t.get(i, 'Status');
+  if (inList_(st, ['Paid', 'Verified'])) return 'already_paid';
+  if (canMove_(st, 'Paid') && markPaid_(t, i, paymentId) >= 0) return 'paid';
+  var note = 'Captured payment ' + paymentId + ' needs refund/review';
+  var prev = t.get(i, 'Notes');
+  if (prev.indexOf(paymentId) < 0) t.update(i, { 'Notes': (prev ? prev + '; ' : '') + note });
+  log_('payment', 'needs_review');
+  return 'needs_review';
 }
 
 /**
  * Time-driven safety net (Triggers → Add → reconcilePayments, Time-driven, every 15 minutes).
- * Someone can pay and close the tab before the page confirms. This asks Razorpay about every
- * row still "Pending payment" with an order, and marks it Paid if Razorpay captured the full fee.
+ * Someone can pay and close the tab before the page confirms. This asks Razorpay about the stored order of every
+ * recent row and applies a captured, full-fee payment. Pending rows are marked Paid; Rejected/Cancelled rows
+ * only get a review note.
+ * Bounded: orders younger than RECONCILE_MAX_AGE_HOURS, at most RECONCILE_MAX_PER_RUN Razorpay calls per run.
+ * The script lock is held only to read the Sheet and to write, never during a Razorpay call, and every row is
+ * re-found by its Registration ID before it is written. One failing row never stops the others.
  */
 function reconcilePayments() {
   if (!hasRazorpay_()) return;
-  withLock_(function () {
-    var t = table_();
-    for (var i = 0; i < t.rows.length; i++) {
-      var orderId = t.get(i, 'Razorpay order ID');
-      if (t.get(i, 'Status') !== 'Pending payment' || !/^order_/.test(orderId)) continue;
-      var res = rzp_('get', '/v1/orders/' + encodeURIComponent(orderId) + '/payments');
-      var items = (res && res.items) || [];
-      for (var k = 0; k < items.length; k++) {
-        var p = items[k];
-        if (p.status === 'captured' && p.order_id === orderId && Number(p.amount) === CONFIG.FEE_INR * 100) {
-          markPaid_(t, i, String(p.id));
-          log_('reconcile', 'paid');
-          break;
-        }
+  var counts = { candidates: 0, too_old: 0, deferred: 0, paid: 0, already_paid: 0, needs_review: 0, none: 0, changed: 0, gone: 0, errors: 0, busy: 0 };
+
+  var list;
+  try {
+    list = withLock_(function () {
+      var t = table_(), now = Date.now(), maxAge = CONFIG.RECONCILE_MAX_AGE_HOURS * HOUR_MS;
+      var pend = [], dead = [];
+      for (var i = 0; i < t.rows.length; i++) {
+        var orderId = t.get(i, 'Razorpay order ID');
+        if (!/^order_[A-Za-z0-9]+$/.test(orderId)) continue;
+        var st = t.get(i, 'Status');
+        var isPend = st === 'Pending payment', isDead = st === 'Rejected' || st === 'Cancelled';
+        if (!isPend && !isDead) continue;
+        if (isDead && t.get(i, 'Notes').indexOf('needs refund/review') > -1) continue;   // already flagged
+        if (now - stampMs_(t.get(i, 'Created at')) > maxAge) { counts.too_old++; continue; }   // an unreadable stamp is NOT skipped
+        (isPend ? pend : dead).push({ regId: t.get(i, 'Registration ID'), orderId: orderId });
       }
+      var all = pend.concat(dead);
+      counts.candidates = all.length;
+      if (all.length > CONFIG.RECONCILE_MAX_PER_RUN) { counts.deferred = all.length - CONFIG.RECONCILE_MAX_PER_RUN; all = all.slice(0, CONFIG.RECONCILE_MAX_PER_RUN); }
+      return all;
+    });
+  } catch (err) {
+    log_('reconcile', 'snapshot_failed');
+    throw err;   // let the trigger's failure e-mail reach the owner
+  }
+  if (!Array.isArray(list)) { log_('reconcile', 'busy'); return; }
+
+  var streak = 0;
+  for (var k = 0; k < list.length; k++) {
+    var c = list[k];
+    try {
+      var got = fetchCaptured_(c.orderId);   // no lock held
+      if (!got) {
+        counts.errors++;
+        if (++streak >= 5) { counts.aborted = 1; break; }   // Razorpay is down: stop burning quota
+        continue;
+      }
+      streak = 0;
+      if (!got.payment) { counts.none++; continue; }
+      var outcome = withLock_(function () {
+        var t = table_();
+        var i = t.find('Registration ID', c.regId);                 // re-find: rows may have moved during the fetch
+        if (i < 0) return 'gone';
+        if (t.get(i, 'Razorpay order ID') !== c.orderId) return 'changed';
+        return applyPayment_(t, i, String(got.payment.id));
+      });
+      if (typeof outcome !== 'string') { counts.busy++; continue; }
+      counts[outcome] = (counts[outcome] || 0) + 1;
+    } catch (err) {
+      counts.errors++;
     }
-  });
+  }
+  log_('reconcile', 'done', counts);
 }
 
 /**
@@ -436,40 +574,88 @@ function setupSheet() {
    ===================================================================== */
 
 // The Registrations tab as a small table API: read once, find, update and append by column name.
+// Fails closed: if any column in COLUMNS is missing from the header row (renamed, deleted, wrong tab) it throws
+// 'schema_mismatch' instead of silently dropping fields or skipping the duplicate check.
+// update() re-checks that the row still belongs to the same Registration ID right before writing, because a human
+// may have sorted, inserted or deleted rows since the read; if it moved, the row is re-found by ID, and if it is gone
+// nothing is written. update() returns the row's (possibly new) index: callers must use it for later reads of that row.
 function table_() {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var sh = CONFIG.SHEET_NAME ? ss.getSheetByName(CONFIG.SHEET_NAME) : ss.getSheets()[0];
   if (!sh) throw new Error('missing sheet');
-  var values = sh.getDataRange().getDisplayValues();
-  var headers = (values[0] || []).map(function (h) { return String(h).trim(); });
-  var rows = values.slice(1);
+  var self = { headers: [], rows: [] };
+  function load() {
+    var values = sh.getDataRange().getDisplayValues();
+    var headers = (values[0] || []).map(function (h) { return String(h).trim(); });
+    for (var m = 0; m < COLUMNS.length; m++) {
+      if (headers.indexOf(COLUMNS[m]) < 0) { log_('table', 'schema_mismatch'); throw new Error('schema_mismatch'); }
+    }
+    self.headers = headers;
+    self.rows = values.slice(1);
+  }
   function c(name) {
-    var k = headers.indexOf(name);
+    var k = self.headers.indexOf(name);
     if (k < 0) throw new Error('missing column');
     return k;
   }
-  return {
-    headers: headers,
-    rows: rows,
-    get: function (i, name) { var k = headers.indexOf(name); return k < 0 ? '' : String(rows[i][k] == null ? '' : rows[i][k]).trim(); },
-    find: function (name, value) {
-      var k = c(name);
-      for (var i = 0; i < rows.length; i++) if (String(rows[i][k]).trim() === value) return i;
-      return -1;
-    },
-    update: function (i, obj) {
-      Object.keys(obj).forEach(function (name) {
-        var k = c(name), v = cell_(obj[name]);
-        sh.getRange(i + 2, k + 1).setValue(v);
-        rows[i][k] = v;
-      });
-    },
-    append: function (obj) {
-      var row = headers.map(function (h) { return obj.hasOwnProperty(h) ? cell_(obj[h]) : ''; });
-      sh.appendRow(row);
-      rows.push(row);
-    }
+  function shown(v) { return String(v).replace(/^'/, ''); }   // what the Sheet displays for a value written with a leading apostrophe
+  load();
+  self.get = function (i, name) { var k = self.headers.indexOf(name); return k < 0 ? '' : String(self.rows[i][k] == null ? '' : self.rows[i][k]).trim(); };
+  self.find = function (name, value) {
+    var k = c(name);
+    for (var i = 0; i < self.rows.length; i++) if (String(self.rows[i][k]).trim() === value) return i;
+    return -1;
   };
+  self.update = function (i, obj) {
+    var idCol = c('Registration ID');
+    var expected = String(self.rows[i][idCol]).trim();
+    if (!expected) { log_('table', 'row_without_id'); throw new Error('stale_row'); }
+    var live = String(sh.getRange(i + 2, idCol + 1).getDisplayValue()).trim();
+    if (live !== expected) {                       // the Sheet changed under us: find the person again
+      load();
+      i = self.find('Registration ID', expected);
+      if (i < 0) { log_('table', 'stale_row'); throw new Error('stale_row'); }
+      log_('table', 'row_relocated');
+    }
+    var names = Object.keys(obj);
+    names.forEach(function (name) { c(name); });   // every field must have a column before anything is written
+    names.forEach(function (name) {
+      var k = c(name), v = cell_(obj[name]);
+      sh.getRange(i + 2, k + 1).setValue(v);
+      self.rows[i][k] = shown(v);
+    });
+    return i;
+  };
+  self.append = function (obj) {
+    Object.keys(obj).forEach(function (name) {
+      if (self.headers.indexOf(name) < 0) { log_('table', 'unknown_field'); throw new Error('unknown_field'); }
+    });
+    var row = self.headers.map(function (h) { return obj.hasOwnProperty(h) ? cell_(obj[h]) : ''; });
+    sh.appendRow(row);
+    self.rows.push(row.map(shown));
+  };
+  return self;
+}
+
+// Status changes go through here. Returns the row's index, or -1 (nothing written) if TRANSITIONS forbids the move.
+function setStatus_(t, i, to, extra) {
+  var from = t.get(i, 'Status');
+  if (!canMove_(from, to)) { log_('transition', 'denied'); return -1; }
+  var vals = { 'Status': to };
+  Object.keys(extra || {}).forEach(function (k) { vals[k] = extra[k]; });
+  return t.update(i, vals);
+}
+
+// May the code move a row from one Status to another? Staying put is always allowed. Matching ignores case/spaces.
+function canMove_(from, to) {
+  from = canonStatus_(from); to = canonStatus_(to);
+  if (!from || !to) return false;
+  return from === to || TRANSITIONS[from].indexOf(to) > -1;
+}
+function canonStatus_(v) {
+  v = String(v).trim().toLowerCase();
+  for (var k = 0; k < STATUSES.length; k++) if (STATUSES[k].toLowerCase() === v) return STATUSES[k];
+  return '';
 }
 
 function heldSeats_(t) {
@@ -500,7 +686,12 @@ function payThrottled_(regId) {
 function withLock_(fn) {
   var lock = LockService.getScriptLock();
   if (!lock.tryLock(10000)) return { ok: false, error: 'busy' };
-  try { return fn(); } finally { lock.releaseLock(); }
+  try {
+    return fn();
+  } finally {
+    try { SpreadsheetApp.flush(); } catch (e) { log_('lock', 'flush_failed'); }   // make writes visible to the next lock holder
+    lock.releaseLock();
+  }
 }
 
 // Rolling-window counters in the script cache, updated under a lock.
@@ -553,6 +744,18 @@ function rzp_(method, path, payload) {
   try { return JSON.parse(res.getContentText()); } catch (e) { return null; }
 }
 
+// Asks Razorpay for the payments on an order. null = the call failed (never assume "unpaid" from that).
+// Otherwise { payment } is the captured payment for the full fee (or null when there is none).
+function fetchCaptured_(orderId) {
+  var res = rzp_('get', '/v1/orders/' + encodeURIComponent(orderId) + '/payments');
+  if (!res || !res.items) return null;
+  for (var k = 0; k < res.items.length; k++) {
+    var p = res.items[k];
+    if (p && p.status === 'captured' && p.order_id === orderId && Number(p.amount) === CONFIG.FEE_INR * 100 && /^pay_[A-Za-z0-9]+$/.test(String(p.id))) return { payment: p };
+  }
+  return { payment: null };
+}
+
 // Hex SHA-256, so cache keys and stored tokens never hold the raw value.
 function sha256_(text) {
   var bytes = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, String(text), Utilities.Charset.UTF_8);
@@ -584,6 +787,11 @@ function newRegId_(t) {
 
 function choice_(v, list) { v = String(v == null ? '' : v); return list.indexOf(v) > -1 ? v : ''; }
 function inList_(v, list) { v = String(v).trim().toLowerCase(); return list.some(function (x) { return x.toLowerCase() === v; }); }
+// The inverse of stamp_(): milliseconds since the epoch, or NaN if the cell is not in that format.
+function stampMs_(s) {
+  var m = /^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}:\d{2})$/.exec(String(s).trim());
+  return m ? Date.parse(m[1] + 'T' + m[2] + '+05:30') : NaN;
+}
 function stamp_() { return Utilities.formatDate(new Date(), 'Asia/Kolkata', 'yyyy-MM-dd HH:mm:ss'); }
 
 // Removes control characters (and invisible bidi overrides) from text.
@@ -614,7 +822,12 @@ function col_(headers, needle, skip) {
 }
 
 // Logs the outcome only (never emails, phones, names or tokens) to Executions / Cloud Logging.
-function log_(evt, outcome) { console.log(JSON.stringify({ evt: evt, result: outcome })); }
+// `counts` (optional) is a plain object of numbers, e.g. reconcile totals.
+function log_(evt, outcome, counts) {
+  var o = { evt: evt, result: outcome };
+  if (counts) o.counts = counts;
+  console.log(JSON.stringify(o));
+}
 function result_(outcome, body) { log_('verify', outcome); return body; }
 function out_(evt, outcome, body) { log_(evt, outcome); return body; }
 

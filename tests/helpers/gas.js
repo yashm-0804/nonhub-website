@@ -23,7 +23,10 @@ function loadGas(opts) {
     fetches: [],
     fetchHandler: opts.fetchHandler || (() => ({ code: 500, body: {} })),
     mails: [],
-    uuid: 0
+    uuid: 0,
+    flushes: 0,
+    lockHeld: false,
+    events: []       // ordered "flush" / "release" / "acquire" markers, for lock-ordering tests
   };
 
   const sheet = {
@@ -34,6 +37,11 @@ function loadGas(opts) {
     },
     getRange(row, col) {
       return {
+        getDisplayValue() {
+          const r = state.values[row - 1];
+          const c = r && r[col - 1];
+          return c == null ? "" : String(c).replace(/^'/, "");
+        },
         setValue(v) {
           while (state.values.length < row) state.values.push([]);
           const r = state.values[row - 1];
@@ -47,6 +55,7 @@ function loadGas(opts) {
 
   const ctx = {
     SpreadsheetApp: {
+      flush() { state.flushes++; state.events.push("flush"); },
       getActiveSpreadsheet() {
         return { getSheets() { return [sheet]; }, getSheetByName() { return sheet; } };
       }
@@ -62,7 +71,10 @@ function loadGas(opts) {
     },
     LockService: {
       getScriptLock() {
-        return { tryLock() { return state.lockOk; }, releaseLock() {} };
+        return {
+          tryLock() { if (state.lockOk) { state.lockHeld = true; state.events.push("acquire"); } return state.lockOk; },
+          releaseLock() { state.lockHeld = false; state.events.push("release"); }
+        };
       }
     },
     PropertiesService: {
@@ -95,7 +107,8 @@ function loadGas(opts) {
       },
       base64Encode(s) { return Buffer.from(String(s), "utf8").toString("base64"); },
       getUuid() { state.uuid++; return "uuid-" + state.uuid + "-" + crypto.randomBytes(4).toString("hex"); },
-      formatDate() { return "2027-01-10 15:30:00"; }
+      // Asia/Kolkata wall-clock time of the fake clock (state.now), as "yyyy-MM-dd HH:mm:ss".
+      formatDate() { return new Date(state.now + 5.5 * 3600 * 1000).toISOString().slice(0, 19).replace("T", " "); }
     },
     console: {
       log() { state.logs.push(Array.prototype.join.call(arguments, " ")); },
