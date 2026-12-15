@@ -60,9 +60,8 @@
   }
 
   /* ---------- Register buttons → Google Form ---------- */
-  var formUrl = C.formUrl || "#";
-  if (/REPLACE/i.test(formUrl)) console.warn("[NON HUB] Set formUrl in assets/js/config.js");
-  $all("[data-register]").forEach(function (a) { a.href = formUrl; a.rel = "noopener"; });
+  var registerUrl = C.registerUrl || "register.html";
+  $all("[data-register]").forEach(function (a) { a.href = registerUrl; });
 
   /* ---------- Nav: mobile menu, scrolled state, active section ---------- */
   var nav = document.getElementById("nav");

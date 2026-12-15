@@ -2,10 +2,10 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: https:; connect-src 'self' https://script.google.com https://script.googleusercontent.com; object-src 'none'; base-uri 'self'; form-action 'self'" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://checkout.razorpay.com https://cdn.razorpay.com; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: https:; connect-src 'self' https://script.google.com https://script.googleusercontent.com https://api.razorpay.com https://lumberjack.razorpay.com; frame-src https://api.razorpay.com https://checkout.razorpay.com; object-src 'none'; base-uri 'self'; form-action 'self'" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>NON HUB · mentorship for college students, by Nexus of Nerds</title>
-  <meta name="description" content="NON HUB is a one-day mentorship programme for college students by Nexus of Nerds. Learn from Masters: founders who have built startups and professionals with years in their field." />
+  <meta name="description" content="NON HUB is a one-day online mentorship programme for college students by Nexus of Nerds. Learn from Masters: founders who have built startups and professionals with years in their field." />
   <meta property="og:type" content="website" />
   <meta property="og:title" content="NON HUB · mentorship for college students" />
   <meta property="og:description" content="A one-day mentorship programme for college students, led by founders and industry Masters. By Nexus of Nerds." />
@@ -54,7 +54,7 @@
         <a href="#tracks">Tracks</a>
         <a href="#agenda">Agenda</a>
         <a href="#faq">FAQ</a>
-        <a class="btn btn--lime menu__cta" data-register href="#">Register now <span class="btn__arrow" aria-hidden="true">→</span></a>
+        <a class="btn btn--lime menu__cta" data-register href="register.html">Register now <span class="btn__arrow" aria-hidden="true">→</span></a>
       </div>
     </nav>
   </header>
@@ -75,7 +75,7 @@
         <div class="art art--ticket ticket">
           <p class="ticket__tag">Entry pass</p>
           <p class="ticket__date" data-config="event.dateLabel">Sun, 17 Jan 2027</p>
-          <p class="ticket__row"><span data-config="event.fee">₹499</span><span data-countdown><span class="sr-only" data-cd-label>Doors open in</span><span class="cd-n"><b data-cd="d">00</b>d <b data-cd="h">00</b>h <b data-cd="m">00</b>m</span></span></p>
+          <p class="ticket__row"><span data-config="event.fee">₹499</span><span data-countdown><span class="sr-only" data-cd-label>Starts in</span><span class="cd-n"><b data-cd="d">00</b>d <b data-cd="h">00</b>h <b data-cd="m">00</b>m</span></span></p>
         </div>
 
         <div class="hero__center">
@@ -86,17 +86,16 @@
           <p class="chips-meta">
             <span><b>Date</b> <span data-config="event.dateLabel">Sun, 17 Jan 2027</span></span>
             <span><b>Time</b> <span data-config="event.timeLabel">10:00 AM – 5:30 PM IST</span></span>
-            <span><b>Where</b> <span data-config="event.venue">Venue announced soon</span></span>
+            <span><b>Where</b> <span data-config="event.city">Online</span></span>
             <span><b>Fee</b> <span data-config="event.fee">₹499</span></span>
           </p>
 
           <div class="hero__actions">
-            <a class="btn btn--lime" data-register href="#">Register now <span class="btn__arrow" aria-hidden="true">→</span></a>
+            <a class="btn btn--lime" data-register href="register.html">Register now <span class="btn__arrow" aria-hidden="true">→</span></a>
           </div>
 
           <div class="counter" aria-live="polite">
-            <p class="counter__row"><span class="live-dot" aria-hidden="true"></span><span data-seats-wrap><b data-seats-left>200</b> of <span data-seat-limit>200</span> seats left · </span><b class="counter__num" data-counter>0</b> registered so far</p>
-            <div class="counter__bar" data-seats-wrap><div class="counter__fill" data-progress></div></div>
+            <p class="counter__row"><span class="live-dot" aria-hidden="true"></span><b class="counter__num" data-counter>0</b> students registered so far</p>
           </div>
         </div>
       </div>
@@ -117,7 +116,7 @@
           <h2 class="statement">College teaches the syllabus. <span class="muted">The Masters teach what comes next.</span></h2>
 
           <dl class="stats">
-            <div><dt><span data-seat-limit>200</span></dt><dd>Seats in this edition</dd></div>
+            <div><dt>Live</dt><dd>Online, from wherever you are</dd></div>
             <div><dt>1:1</dt><dd>Time with a Master</dd></div>
             <div><dt>90</dt><dd>Days in the plan you leave with</dd></div>
           </dl>
@@ -182,7 +181,7 @@
                 </figure>
                 <div class="offer__cols">
                   <p>For students with a startup idea, or the itch to build one. Founders pressure-test your idea, show how they found their first customers and co-founders, map your business model with you, and score your pitch.</p>
-                  <a class="btn btn--ink" data-register href="#">Register now <span class="btn__arrow" aria-hidden="true">→</span></a>
+                  <a class="btn btn--ink" data-register href="register.html">Register now <span class="btn__arrow" aria-hidden="true">→</span></a>
                 </div>
               </div>
             </details>
@@ -192,7 +191,7 @@
                 <p class="offer__tags"><span>How Masters got hired</span><span>Resume teardown</span><span>Role roadmap</span><span>Mock interview</span></p>
                 <div class="offer__cols">
                   <p>For students who want to break into tech, land internships or grow faster. A live teardown of your resume, GitHub and LinkedIn, a roadmap for the role you want, interview prep that doesn't burn you out, and a mock interview with a Master.</p>
-                  <a class="btn btn--ink" data-register href="#">Register now <span class="btn__arrow" aria-hidden="true">→</span></a>
+                  <a class="btn btn--ink" data-register href="register.html">Register now <span class="btn__arrow" aria-hidden="true">→</span></a>
                 </div>
               </div>
             </details>
@@ -224,12 +223,12 @@
         <div class="agenda__body">
           <ol class="schedule">
             <li class="schedule__part">Morning</li>
-            <li><time>09:30</time><h3>Check-in and breakfast</h3><p>Collect your kit and meet your circle.</p></li>
+            <li><time>09:30</time><h3>Join and settle in</h3><p>Open the link, test your audio and meet your circle.</p></li>
             <li><time>10:00</time><h3>Opening session</h3><p>How the day works and how to get the most from it.</p></li>
             <li><time>10:30</time><h3>Fireside chat: how I built it</h3><p>First idea, first failure, first break.</p></li>
             <li class="schedule__part">Midday</li>
             <li><time>11:30</time><h3>Mentor circles</h3><p>Small groups by track, each led by a Master.</p></li>
-            <li><time>13:00</time><h3>Lunch with the Masters</h3><p>Masters sit at the tables with you.</p></li>
+            <li><time>13:00</time><h3>Lunch break</h3><p>Step away, recharge, and come back for your 1:1.</p></li>
             <li><time>14:00</time><h3>1:1 Master sessions</h3><p>Idea and pitch reviews, resume teardowns, mock interviews.</p></li>
             <li class="schedule__part">Afternoon</li>
             <li><time>15:45</time><h3>Ask the Masters: open panel</h3><p>Startups, careers, funding, getting hired.</p></li>
@@ -250,11 +249,11 @@
             <details><summary>Who are the Masters?<i aria-hidden="true"></i></summary><p>Founders who have built their own startups and professionals with years of experience in their field. The full line-up is announced on this page before the event.</p></details>
             <details><summary>Who can register?<i aria-hidden="true"></i></summary><p>Any college student, in any year and any branch. Pick the Entrepreneur track to build a startup, or the Engineer track if you're focused on internships, jobs and skills.</p></details>
             <details><summary>Do I need a startup idea?<i aria-hidden="true"></i></summary><p>No. If you don't have one yet, your mentor circle will help you find problems worth solving. If you do, bring it and the Masters will pressure-test it.</p></details>
-            <details><summary>Will I get 1:1 time with a Master?<i aria-hidden="true"></i></summary><p>Yes. Mentor circles are kept small and every student gets a 1:1 slot in the afternoon. That's why seats are limited.</p></details>
-            <details><summary>What's included in the fee?<i aria-hidden="true"></i></summary><p data-config="event.feeNote">One-time fee · includes kit, lunch &amp; certificate</p></details>
-            <details><summary>How do I pay?<i aria-hidden="true"></i></summary><p>Payment is collected inside the registration form. Follow the instructions there and keep your transaction reference handy.</p></details>
-            <details><summary>How will I know I'm confirmed?<i aria-hidden="true"></i></summary><p>After submitting the form, follow the link to our confirmation page. Joining details are sent to the email you registered with before the event.</p></details>
-            <details><summary>What should I bring?<i aria-hidden="true"></i></summary><p>Your college ID, a laptop or notebook, and your questions. Entrepreneurs: bring your idea or deck. Engineers: bring your resume.</p></details>
+            <details><summary>Will I get 1:1 time with a Master?<i aria-hidden="true"></i></summary><p>Yes. Mentor circles are kept small, and every student gets a 1:1 slot with a Master in the afternoon.</p></details>
+            <details><summary>What's included in the fee?<i aria-hidden="true"></i></summary><p data-config="event.feeNote">One-time fee · includes all live sessions and a certificate</p></details>
+            <details><summary>How do I pay?<i aria-hidden="true"></i></summary><p>On the last step of the registration form. Pay online with UPI, cards, net banking or wallets for instant confirmation, or pay our UPI ID and enter the transaction ID from your receipt.</p></details>
+            <details><summary>How will I know I'm confirmed?<i aria-hidden="true"></i></summary><p>Online payments confirm your place straight away, and you get an email with your registration ID. UPI transfers are matched with our bank record, usually within 24 hours, and then you get the same email. You can check your status any time on the confirmation page.</p></details>
+            <details><summary>What do I need to join?<i aria-hidden="true"></i></summary><p>A laptop (or a phone) with a stable internet connection, a quiet spot, and your questions. Entrepreneurs: keep your idea or deck ready. Engineers: keep your resume ready.</p></details>
             <details><summary>Is the fee refundable?<i aria-hidden="true"></i></summary><p>Please read the refund terms in the registration form before paying. If you can't make it, write to us and we'll do our best to help.</p></details>
           </div>
           <p class="faq__more">Can't find your answer? Reach the Nexus of Nerds team at <a href="https://nexusofnerds.in" target="_blank" rel="noopener">nexusofnerds.in</a>.</p>
@@ -267,16 +266,16 @@
   <footer class="closing" id="register">
     <div class="container closing__call">
 
-      <h2 class="closing__title"><span data-seat-limit>200</span> seats. <span class="hl">One day with the Masters.</span></h2>
-      <p class="closing__lead"><b data-config="event.dateLabel">Sun, 17 Jan 2027</b>. Register in about two minutes. Seats are capped so every student gets real time with a Master.</p>
+      <h2 class="closing__title">One day. <span class="hl">Live with the Masters.</span></h2>
+      <p class="closing__lead"><b data-config="event.dateLabel">Sun, 17 Jan 2027</b>. Online, from wherever you are. Register in about two minutes.</p>
       <ol class="closing__steps">
-        <li><b>01</b><span>Click Register to open the registration form.</span></li>
-        <li><b>02</b><span>Add your details, pick a track and pay <span data-config="event.fee">₹499</span> in the form.</span></li>
-        <li><b>03</b><span>Submit, then follow the link back here for your confirmation.</span></li>
+        <li><b>01</b><span>Click Register and fill in your details: about three minutes.</span></li>
+        <li><b>02</b><span>Pick your track and pay <span data-config="event.fee">₹499</span> by UPI, card or net banking.</span></li>
+        <li><b>03</b><span>Get your registration ID on screen and by email.</span></li>
       </ol>
-      <a class="btn btn--lime" data-register href="#">Register now <span class="btn__arrow" aria-hidden="true">→</span></a>
-      <p class="closing__meta"><span data-seats-wrap><b data-seats-left>200</b> seats left · </span><b data-counter>0</b> registered so far</p>
-      <p class="closing__cd" data-countdown><span data-cd-label>Doors open in</span> <span class="cd-n"><b data-cd="d">00</b> days <b data-cd="h">00</b> hours <b data-cd="m">00</b> minutes</span></p>
+      <a class="btn btn--lime" data-register href="register.html">Register now <span class="btn__arrow" aria-hidden="true">→</span></a>
+      <p class="closing__meta"><b data-counter>0</b> students registered so far</p>
+      <p class="closing__cd" data-countdown><span data-cd-label>Starts in</span> <span class="cd-n"><b data-cd="d">00</b> days <b data-cd="h">00</b> hours <b data-cd="m">00</b> minutes</span></p>
     </div>
 
     <div class="container closing__foot">

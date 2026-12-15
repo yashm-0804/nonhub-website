@@ -1,17 +1,20 @@
 # Netlify settings for the NON HUB site (publish directory = this folder, no build step).
 # Security headers: see SECURITY_AUDIT.md (B2). Keep the Content-Security-Policy below in sync with the
 # <meta http-equiv="Content-Security-Policy"> tag in index.html, registered.html and 404.html
-# (the meta copy leaves out frame-ancestors, which browsers ignore in <meta>). `node --test tests/` checks this.
+# and register.html (the meta copy leaves out frame-ancestors, which browsers ignore in <meta>). `node --test tests/` checks this.
+# Razorpay (online payment on register.html) needs: script checkout/cdn.razorpay.com, frames api/checkout.razorpay.com,
+# connections api.razorpay.com and lumberjack.razorpay.com (its error reporting). Nothing else was opened up.
 
 [[headers]]
   for = "/*"
   [headers.values]
-    Content-Security-Policy = "default-src 'self'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: https:; connect-src 'self' https://script.google.com https://script.googleusercontent.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+    Content-Security-Policy = "default-src 'self'; script-src 'self' https://checkout.razorpay.com https://cdn.razorpay.com; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: https:; connect-src 'self' https://script.google.com https://script.googleusercontent.com https://api.razorpay.com https://lumberjack.razorpay.com; frame-src https://api.razorpay.com https://checkout.razorpay.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
     X-Content-Type-Options = "nosniff"
     X-Frame-Options = "DENY"
     Referrer-Policy = "strict-origin-when-cross-origin"
-    Permissions-Policy = "camera=(), microphone=(), geolocation=(), payment=(), usb=(), browsing-topics=()"
-    Cross-Origin-Opener-Policy = "same-origin"
+    Permissions-Policy = "camera=(), microphone=(), geolocation=(), payment=(self \"https://api.razorpay.com\"), usb=(), browsing-topics=()"
+    # same-origin-allow-popups: Razorpay opens a pop-up for some banks and UPI apps; it still cuts ties with pages that open us.
+    Cross-Origin-Opener-Policy = "same-origin-allow-popups"
     # HSTS staged rollout: start at 1 day; after a week with no HTTPS problems raise to max-age=31536000.
     # Don't add includeSubDomains/preload from this site: it would bind every nexusofnerds.in subdomain.
     Strict-Transport-Security = "max-age=86400"
@@ -60,6 +63,18 @@
 
 [[redirects]]
   from = "/netlify.toml"
+  to = "/404.html"
+  status = 404
+  force = true
+
+[[redirects]]
+  from = "/tools/*"
+  to = "/404.html"
+  status = 404
+  force = true
+
+[[redirects]]
+  from = "/Form/*"
   to = "/404.html"
   status = 404
   force = true

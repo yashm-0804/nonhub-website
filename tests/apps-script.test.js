@@ -22,15 +22,20 @@ const NOT_FOUND = { ok: true, registered: false };
 
 /* ---------- regression: existing behaviour that must keep working ---------- */
 
-test("count: still returns the number of responses, as JSON", () => {
+test("count: returns only confirmed seats (Paid or Verified), as JSON (R2: spam and unpaid rows don't inflate it)", () => {
   const g = gas();
   const r = g.call({ action: "count" });
-  assert.deepEqual(r.body, { ok: true, count: 3 });
+  assert.deepEqual(r.body, { ok: true, count: 1 });
   assert.equal(r.mime, "JSON");
 });
 
 test("count: unknown actions still fall back to count", () => {
-  assert.deepEqual(gas().call({ action: "nope" }).body, { ok: true, count: 3 });
+  assert.deepEqual(gas().call({ action: "nope" }).body, { ok: true, count: 1 });
+});
+
+test("count: a sheet without a status column counts every filled row", () => {
+  const g = loadGas({ values: [["Timestamp", "Email"], ["x", "a@b.ed"], ["y", "c@d.ed"], ["", ""]] });
+  assert.deepEqual(g.call({ action: "count" }).body, { ok: true, count: 2 });
 });
 
 /* ---------- A1: second factor ---------- */

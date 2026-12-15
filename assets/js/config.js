@@ -4,22 +4,37 @@
  * Anything marked PLACEHOLDER must be replaced before going live.
  */
 window.NON_HUB = {
-  // Google Form that collects details + payment. Use the full "viewform" link or the forms.gle short link.
-  formUrl: "https://forms.gle/REPLACE_WITH_YOUR_FORM", // PLACEHOLDER
+  // Where every "Register" button goes: the on-site form (register.html). It saves to the Google Sheet
+  // through the Apps Script backend below (counterEndpoint), so the form only works once that is deployed.
+  registerUrl: "register.html",
+
+  // Payment shown on step 4 of the form. Online payment (Razorpay) switches itself on when you add the
+  // Razorpay keys to the Apps Script's Script properties; the keys never go in this file.
+  // UPI: people pay this UPI ID, then type the transaction ID; you mark the row "Verified" in the Sheet.
+  payment: {
+    upiId: "",            // PLACEHOLDER, e.g. "nexusofnerds@okaxis". Empty = UPI option hidden.
+    payeeName: "Nexus of Nerds",
+    upiQr: ""             // optional: a QR image for that UPI ID, e.g. "assets/img/upi-qr.png"
+  },
+
+  // Shown under "Terms and refund policy" on the form. Write your real policy here.
+  terms: "Your place is confirmed once your payment is verified. The fee covers all live sessions and a certificate.", // PLACEHOLDER
 
   // Soft sound effects when hovering, clicking and scrolling.
   // Visitors can mute them with the speaker button (remembered). Set to false to remove them entirely.
   soundEffects: true,
 
-  // URL of the deployed Apps Script web app (see apps-script/Code.gs + README).
-  // Leave empty to show `fallbackCount` instead of a live number.
+  // URL of the deployed Apps Script web app (see apps-script/Code.gs + README). It is the backend for
+  // the registration form, the live counter and the registration lookup.
+  // Leave empty to show `fallbackCount` instead of a live number (the form then can't submit).
   counterEndpoint: "",
 
   // Shown when counterEndpoint is empty or unreachable.
   fallbackCount: 0,
 
-  // Total seats. Set to 0 to hide the "seats left" bar.
-  seatLimit: 200, // PLACEHOLDER
+  // NON HUB is online, so there is no seat limit: 0 hides the "seats left" text and bar.
+  // Set a number (and SEAT_LIMIT in apps-script/Code.gs) only if you ever cap registrations.
+  seatLimit: 0,
 
   // How often the counter refreshes while the page is open (seconds).
   refreshSeconds: 60,
@@ -36,10 +51,10 @@ window.NON_HUB = {
     endISO: "2027-01-17T17:30:00+05:30", // PLACEHOLDER
     dateLabel: "Sun, 17 Jan 2027", // PLACEHOLDER
     timeLabel: "10:00 AM – 5:30 PM IST", // PLACEHOLDER
-    venue: "Venue announced soon", // PLACEHOLDER
-    city: "Offline · India", // PLACEHOLDER
+    venue: "Online · joining link sent after registration",
+    city: "Online",
     fee: "₹499", // PLACEHOLDER
-    feeNote: "One-time fee · includes kit, lunch & certificate" // PLACEHOLDER
+    feeNote: "One-time fee · includes all live sessions and a certificate" // PLACEHOLDER
   },
 
   // The Masters (mentors). Leave empty to show "revealing soon" cards.

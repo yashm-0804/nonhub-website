@@ -8,8 +8,8 @@ const path = require("node:path");
 
 const ROOT = path.join(__dirname, "..");
 const read = (f) => fs.readFileSync(path.join(ROOT, f), "utf8");
-const PAGES = ["index.html", "registered.html", "404.html"];
-const SCRIPTS = ["assets/js/config.js", "assets/js/main.js", "assets/js/ui-sound.js", "assets/js/registered.js"];
+const PAGES = ["index.html", "registered.html", "register.html", "404.html"];
+const SCRIPTS = ["assets/js/config.js", "assets/js/main.js", "assets/js/ui-sound.js", "assets/js/registered.js", "assets/js/register.js", "assets/js/enter.js"];
 
 // Minimal parser for the netlify.toml subset used here: [[headers]] and [[redirects]] tables.
 function parseNetlify(src) {
@@ -51,8 +51,11 @@ test("netlify.toml sets security headers on every path", () => {
   assert.equal(v["X-Content-Type-Options"], "nosniff");
   assert.equal(v["X-Frame-Options"], "DENY");
   assert.equal(v["Referrer-Policy"], "strict-origin-when-cross-origin");
-  assert.equal(v["Cross-Origin-Opener-Policy"], "same-origin");
-  for (const f of ["camera=()", "microphone=()", "geolocation=()", "payment=()", "usb=()"]) {
+  // same-origin-allow-popups: Razorpay opens pop-ups for some banks; pages that open us still lose their handle on us
+  assert.equal(v["Cross-Origin-Opener-Policy"], "same-origin-allow-popups");
+  assert.match(v["Permissions-Policy"], /payment=\(self "https:\/\/api\.razorpay\.com"\)/);
+  assert.match(v["Permissions-Policy"], /camera=\(\)/);
+  for (const f of ["camera=()", "microphone=()", "geolocation=()", "usb=()"]) {
     assert.ok(v["Permissions-Policy"].includes(f), "Permissions-Policy missing " + f);
   }
   const hsts = v["Strict-Transport-Security"].match(/max-age=(\d+)/);
@@ -63,7 +66,9 @@ test("netlify.toml sets security headers on every path", () => {
 test("the CSP is strict: no inline or eval script, no framing, no plugins", () => {
   const d = csp(POLICY);
   assert.deepEqual(d["default-src"], ["'self'"]);
-  assert.deepEqual(d["script-src"], ["'self'"]);
+  // the only outside scripts: Razorpay Checkout (loaded on register.html when someone pays)
+  assert.deepEqual(d["script-src"], ["'self'", "https://checkout.razorpay.com", "https://cdn.razorpay.com"]);
+  assert.deepEqual(d["frame-src"], ["https://api.razorpay.com", "https://checkout.razorpay.com"]);
   assert.deepEqual(d["frame-ancestors"], ["'none'"]);
   assert.deepEqual(d["object-src"], ["'none'"]);
   assert.deepEqual(d["base-uri"], ["'self'"]);
@@ -82,6 +87,7 @@ test("the CSP allows exactly the third parties the site uses", () => {
   // Apps Script web apps answer from script.google.com, then redirect to script.googleusercontent.com
   assert.ok(d["connect-src"].includes("https://script.google.com"));
   assert.ok(d["connect-src"].includes("https://script.googleusercontent.com"));
+  assert.deepEqual(d["connect-src"], ["'self'", "https://script.google.com", "https://script.googleusercontent.com", "https://api.razorpay.com", "https://lumberjack.razorpay.com"]);
   assert.ok(d["img-src"].includes("data:"), "style.css uses data: SVG backgrounds");
 });
 
@@ -125,7 +131,7 @@ test("each page carries the same CSP as a <meta> fallback (minus header-only dir
 
 test("repo-only files return 404 on Netlify", () => {
   const blocked = NETLIFY.redirects.filter((r) => r.status === 404 && r.force === true && r.to === "/404.html").map((r) => r.from);
-  for (const p of ["/.git/*", "/tests/*", "/apps-script/*", "/SECURITY_AUDIT.md", "/README.md", "/netlify.toml", "/.gitignore"]) {
+  for (const p of ["/.git/*", "/tests/*", "/tools/*", "/Form/*", "/apps-script/*", "/SECURITY_AUDIT.md", "/README.md", "/netlify.toml", "/.gitignore"]) {
     assert.ok(blocked.includes(p), "not blocked: " + p);
   }
   assert.ok(fs.existsSync(path.join(ROOT, "404.html")));

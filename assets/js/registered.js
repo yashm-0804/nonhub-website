@@ -11,15 +11,41 @@
       action: "TEMPLATE",
       text: (EV.name || "NON HUB") + " — Nexus of Nerds mentorship",
       dates: gcal(EV.startISO) + "/" + gcal(EV.endISO || EV.startISO),
-      details: "Mentorship programme by Nexus of Nerds. Bring your college ID and your questions for the Masters. " + home,
-      location: [EV.venue, EV.city].filter(Boolean).join(", ")
+      details: "Online mentorship programme by Nexus of Nerds. The joining link comes by email. Bring your questions for the Masters. " + home,
+      location: EV.city || "Online"
     });
     cal.href = "https://calendar.google.com/calendar/render?" + p.toString();
   } else { cal.hidden = true; }
 
   // WhatsApp share
-  var msg = "I just registered for NON HUB by Nexus of Nerds — a mentorship programme where college students learn from founders and industry Masters. Join me: " + home;
+  var msg = "I just registered for NON HUB by Nexus of Nerds, a mentorship programme where college students learn from founders and industry Masters. Join me: " + home;
   document.getElementById("shareBtn").href = "https://wa.me/?text=" + encodeURIComponent(msg);
+
+  // Arriving from the registration form: show the registration ID and what happens next.
+  // Only the ID and a status word come through the URL, never personal details.
+  var q = new URLSearchParams(location.search || "");
+  var ref = String(q.get("ref") || "").toUpperCase(), st = q.get("s");
+  function setText(id, text) { var el = document.getElementById(id); if (el) el.textContent = text; }
+  if (/^NH-[A-Z0-9]{6}$/.test(ref)) {
+    setText("rid", ref);
+    var ridBox = document.getElementById("ridBox");
+    if (ridBox) ridBox.hidden = false;
+  }
+  if (st === "paid") {
+    setText("confirmPill", "Payment verified");
+    setText("confirmLead", "Your place is confirmed. We've emailed your registration ID; the joining link and the WhatsApp group follow before the event.");
+    setText("nextOne", "Your payment is verified and your place is confirmed.");
+  } else if (st === "submitted") {
+    setText("confirmPill", "Payment submitted");
+    setText("confirmLead", "We've got your UPI transaction ID. We match it with our bank record, usually within 24 hours, and email you as soon as your place is confirmed.");
+    setText("nextOne", "We match your transaction ID with our bank record, usually within 24 hours.");
+    var title = document.getElementById("confirmTitle");
+    if (title && title.firstChild && title.querySelector) {
+      title.firstChild.nodeValue = "Almost there. ";
+      var span = title.querySelector("span");
+      if (span) span.textContent = "We're checking your payment.";
+    }
+  }
 
   // Email lookup (needs the Apps Script endpoint). The box ships hidden in the HTML,
   // so without JavaScript it can't be submitted (which would put the email in the URL).
