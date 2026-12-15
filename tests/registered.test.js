@@ -66,9 +66,10 @@ test("no params, a bad ref or an unknown status stay neutral", () => {
   }
 });
 
-test("a well-formed ref with s=paid says you're in; s=submitted says received, not in", () => {
+test("a well-formed ref with s=paid says payment received, never 'verified' (the URL can be forged); s=submitted says received", () => {
   const paid = loadRegistered({ search: "?ref=NH-ABC123&s=paid" }).els;
-  assert.match(paid.confirmTitle.firstChild.nodeValue, /You're in/);
+  assert.match(paid.confirmTitle.firstChild.nodeValue, /Payment received/);
+  assert.doesNotMatch(paid.confirmPill.textContent + paid.confirmLead.textContent, /verified|confirmed/i);
   assert.equal(paid.rid.textContent, "NH-ABC123");
   const sub = loadRegistered({ search: "?ref=NH-ABC123&s=submitted" }).els;
   assert.match(sub.confirmTitle.firstChild.nodeValue, /received/i);

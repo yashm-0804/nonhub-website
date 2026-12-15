@@ -131,7 +131,7 @@ test("each page carries the same CSP as a <meta> fallback (minus header-only dir
 
 test("repo-only files return 404 on Netlify", () => {
   const blocked = NETLIFY.redirects.filter((r) => r.status === 404 && r.force === true && r.to === "/404.html").map((r) => r.from);
-  for (const p of ["/.git/*", "/tests/*", "/tools/*", "/Form/*", "/apps-script/*", "/SECURITY_AUDIT.md", "/README.md", "/netlify.toml", "/.gitignore"]) {
+  for (const p of ["/.git/*", "/tests/*", "/tools/*", "/Form/*", "/apps-script/*", "/SECURITY_AUDIT.md", "/README.md", "/DEPLOY.md", "/.github/*", "/netlify.toml", "/.gitignore"]) {
     assert.ok(blocked.includes(p), "not blocked: " + p);
   }
   assert.ok(fs.existsSync(path.join(ROOT, "404.html")));

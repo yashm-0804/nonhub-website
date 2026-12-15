@@ -43,10 +43,12 @@
     if (ridBox) ridBox.hidden = false;
   }
   if (known && st === "paid") {
-    setTitle("You're in.", "See you at NON HUB.");
-    setText("confirmPill", "Payment verified");
-    setText("confirmLead", "Your place is confirmed. We've emailed your registration ID; the joining link and the WhatsApp group follow before the event.");
-    setText("nextOne", "Your payment is verified and your place is confirmed.");
+    // This page can be opened with any ?s= value, so it never claims a verified place on its own:
+    // the confirmation email (or the status check below) is the proof.
+    setTitle("Payment received.", "Thanks for registering.");
+    setText("confirmPill", "Payment received");
+    setText("confirmLead", "Your confirmation email, with your registration ID, is your proof of a place. The joining link and the WhatsApp group follow before the event. No email? Check your status below.");
+    setText("nextOne", "Keep your confirmation email: it is your proof of a place.");
   } else if (known) {
     setTitle("Registration received.", "We're checking your payment.");
     setText("confirmPill", "Payment submitted");
