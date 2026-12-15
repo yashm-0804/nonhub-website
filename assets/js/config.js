@@ -18,7 +18,7 @@ window.NON_HUB = {
   },
 
   // Shown under "Terms and refund policy" on the form. Write your real policy here.
-  terms: "Your place is confirmed once your payment is verified. The fee covers all live sessions and a certificate.", // PLACEHOLDER
+  terms: "Your place is confirmed once your payment is verified. Read the full Terms (terms.html) and Refund and cancellation policy (refund.html) before you pay.", // PLACEHOLDER: short summary; the full text is in terms.html and refund.html
 
   // Soft sound effects when hovering, clicking and scrolling.
   // Visitors can mute them with the speaker button (remembered). Set to false to remove them entirely.
@@ -64,8 +64,28 @@ window.NON_HUB = {
   masters: [],
 
   contact: {
-    email: "", // e.g. "hello@nexusofnerds.in" — hidden when empty
-    phone: "", // hidden when empty
+    email: "", // e.g. "hello@nexusofnerds.in" — hidden when empty. Also shown on contact.html, privacy.html, refund.html.
+    phone: "", // hidden when empty. Also shown on contact.html.
     website: "https://nexusofnerds.in"
+  },
+
+  // Facts shown on privacy.html, terms.html, refund.html and contact.html. DRAFT: every value in square
+  // brackets is a PLACEHOLDER the organisers must replace with the real fact (and a lawyer must review the pages).
+  // Support email and phone come from `contact` above. Pages keep a visible "[...]" marker until filled.
+  legal: {
+    entityName: "[Organiser legal name]",
+    address: "[Registered or principal address, with PIN code]",
+    grievanceOfficer: {
+      name: "[Grievance Officer name]",
+      designation: "[Designation]",
+      email: "[Grievance Officer email]",
+      phone: "[Grievance Officer phone]"
+    },
+    refundWindow: "[Student cancellation window, e.g. up to N days before the event]",
+    refundAmount: "[Amount refunded for a cancellation inside that window, e.g. 100% / N%]",
+    refundTimeline: "5 to 7 working days to the original payment method",
+    retentionPeriod: "[Retention period, e.g. unpaid sign-ups deleted N days after the event; attendee records kept until DATE]",
+    lastUpdated: "[Date, e.g. 16 December 2026]",
+    governingCity: "[City whose courts have jurisdiction]"
   }
 };
