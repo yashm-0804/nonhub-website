@@ -14,10 +14,11 @@
   var SESSION_KEY = "nonhub_reg_session";
 
   var MESSAGES = {
-    already_registered: "This email is already registered. Check your status on the confirmation page.",
+    already_registered: "This email is already registered.",
+    pending_exists: "This email already has a registration waiting for payment. Continue in the tab where you started, or try again in 15 minutes.",
     full: "Sorry, registrations are full. Follow Nexus of Nerds for the next edition.",
     closed: "Registrations are closed right now.",
-    rate_limited: "Too many attempts. Please wait a few minutes and try again.",
+    rate_limited: "Too many attempts. Please try again later.",
     busy: "We're busy right now. Please try again in a moment.",
     online_payment_unavailable: "Online payment isn't available right now. Please use UPI below.",
     payment_error: "We couldn't start the payment. Please try again.",
@@ -61,8 +62,8 @@
   }
   // In form order: the first problem gets focus.
   var RULES = {
-    name: function (v) { return v.length >= 2 && /^[\p{L}][\p{L} .'-]*$/u.test(v) ? "" : "Enter your full name."; },
-    email: function (v) { return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v) ? "" : "Enter a valid email, like name@college.edu."; },
+    name: function (v) { return v.length >= 2 && /^[\p{L}][\p{L}\p{M} .'\u2019-]*$/u.test(v) ? "" : "Enter your full name."; },
+    email: function (v) { return /^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]{2,}$/.test(v) ? "" : "Enter a valid email, like name@college.edu."; },
     phone: function (v) { return /^[6-9]\d{9}$/.test(digits10(v)) ? "" : "Enter a 10-digit Indian mobile number."; },
     college: function (v) { return v.length >= 2 ? "" : "Enter your college."; },
     degree: function (v) { return v ? "" : "Choose your degree."; },
@@ -142,16 +143,37 @@
   }
 
   /* ---------- talking to the backend ---------- */
-  function post(body) {
+  // 20 s timeout, and one automatic retry after a short pause when the server says "busy"
+  // (it did nothing, so repeating is safe). Network errors are not retried: the person decides.
+  function post(body, attempt) {
     if (!API) return Promise.reject(new Error("not_connected"));
+    var ctl = typeof AbortController === "function" ? new AbortController() : null;
+    var timer = ctl ? setTimeout(function () { ctl.abort(); }, 20000) : null;
     // text/plain keeps this a "simple" request: Apps Script can't answer a CORS preflight.
-    return fetch(API, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify(body) })
+    var opts = { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify(body) };
+    if (ctl) opts.signal = ctl.signal;
+    return fetch(API, opts)
       .then(function (r) {
+        clearTimeout(timer);
         if (!r.ok) throw new Error("network");
         return r.json();
-      }, function () { throw new Error("network"); });
+      }, function () { clearTimeout(timer); throw new Error("network"); })
+      .then(function (d) {
+        if (d && d.error === "busy" && !attempt) {
+          return new Promise(function (res) { setTimeout(res, 1200 + Math.random() * 800); }).then(function () { return post(body, 1); });
+        }
+        return d;
+      });
   }
   function showAlert(box, msg) { box.textContent = msg; box.hidden = false; }
+  // Dead-end fix: the alert gets keyboard focus (screen readers read it) and a way forward.
+  function addLookupLink(box) {
+    var a = document.createElement("a");
+    a.href = "registered.html#lookup";
+    a.textContent = "Check your registration status";
+    box.appendChild(document.createTextNode(" "));
+    box.appendChild(a);
+  }
   function hideAlert() { alertBox.hidden = true; alertBox.textContent = ""; }
   function busy(btn, on) { btn.disabled = on; btn.classList.toggle("is-busy", on); }
 
@@ -160,6 +182,7 @@
     if (submitBtn.disabled) return;
     if (!checkAll()) return;
     var body = { action: "register", website: field("website").value };
+    if (session && session.token) body.token = session.token; // after "Edit my details": proves this tab owns the pending row
     Object.keys(RULES).forEach(function (k) { body[k] = val(k); });
     busy(submitBtn, true);
     post(body).then(function (res) {
@@ -175,6 +198,8 @@
       }
       var err = (res && res.error) || "invalid";
       showAlert(alertBox, MESSAGES[err] || MESSAGES.invalid);
+      if (err === "already_registered" || err === "pending_exists") addLookupLink(alertBox);
+      alertBox.focus();
       if (err === "invalid" && res.fields) {
         var first = Object.keys(RULES).filter(function (k) { return res.fields[k]; })[0];
         Object.keys(res.fields).forEach(function (k) { showError(k, res.fields[k]); });
@@ -336,6 +361,19 @@
   });
 
   $("editDetails").addEventListener("click", function () { showPanel(false); focusField("name"); });
+
+  /* ---------- sales switched off? ---------- */
+  // main.js fetches the live count and announces it. If the backend says no payment method is on
+  // (Razorpay off, and UPI off or no UPI ID configured), show a notice instead of the form.
+  // No "payments" field, or a failed request: leave the form exactly as it is.
+  document.addEventListener("nonhub:count", function (ev) {
+    var p = ev && ev.detail && ev.detail.payments;
+    if (!p || typeof p !== "object") return;
+    var closed = !p.razorpay && !(p.upi && PAY.upiId);
+    $("regClosed").hidden = !closed;
+    if (closed) { form.hidden = true; $("payStep").hidden = true; }
+    else if (!session) form.hidden = false;
+  });
 
   /* ---------- start ---------- */
   if (!API) console.warn("[NON HUB] Set counterEndpoint in assets/js/config.js to connect the registration form.");

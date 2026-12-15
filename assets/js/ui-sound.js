@@ -78,7 +78,7 @@
   }, true);
 
   /* ---------- hovers (mouse only) ---------- */
-  var hoverable = ".btn, .icon-btn, .menu a, .offer summary, .qa__btn, .chips li, .master, .closing__links a, .brand";
+  var hoverable = ".btn, .icon-btn, .menu a, .offer summary, .chips li, .master, .closing__links a, .brand";
   var lastHover = 0;
   document.addEventListener("pointerover", function (e) {
     if (e.pointerType !== "mouse" || !e.target.closest) return;

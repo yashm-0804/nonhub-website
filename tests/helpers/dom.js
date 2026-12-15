@@ -39,24 +39,35 @@ function fakeEl(id, opts) {
 function loadRegistered(opts) {
   opts = opts || {};
   const els = {};
-  ["calBtn", "shareBtn", "lookupEmail", "lookupLast4", "lookupResult"].forEach((id) => { els[id] = fakeEl(id); });
+  ["calBtn", "shareBtn", "lookupEmail", "lookupLast4", "lookupResult", "confirmPill", "confirmLead", "nextOne", "rid", "ridBox"].forEach((id) => { els[id] = fakeEl(id); });
   els.lookup = fakeEl("lookup", { hidden: true, classes: ["card", "glass", "lookup"] });
   els.lookupForm = fakeEl("lookupForm");
   els.button = fakeEl("button");
   els.lookupForm.children.button = els.button;
+  els.confirmTitle = fakeEl("confirmTitle");
+  els.confirmTitle.firstChild = { nodeValue: "" };
+  els.confirmTitle.children.span = fakeEl("span");
+  els[".check"] = fakeEl("check");
+  els[".confirm .counter"] = fakeEl("counter");
+  els[".confirm .counter"].parentNode = { removeChild: () => { els.counterRemoved = true; } };
   els.grid = fakeEl("grid", { classes: ["confirm__grid", "confirm__grid--single"] });
 
   const fetchCalls = [];
+  const fetchOpts = [];
   const ctx = {
     URLSearchParams,
+    AbortController,
+    setTimeout,
+    clearTimeout,
     console,
-    location: { origin: "https://hub.example", pathname: "/registered.html" },
+    location: { origin: "https://hub.example", pathname: "/registered.html", search: opts.search || "" },
     document: {
       getElementById: (id) => els[id] || null,
-      querySelector: (sel) => (sel === ".confirm__grid" ? els.grid : null)
+      querySelector: (sel) => (sel === ".confirm__grid" ? els.grid : (els[sel] || null))
     },
-    fetch(url) {
+    fetch(url, init) {
       fetchCalls.push(url);
+      fetchOpts.push(init || {});
       const r = opts.response || { status: 200, body: { ok: true, registered: false } };
       return Promise.resolve({
         ok: r.status >= 200 && r.status < 300,
@@ -81,7 +92,7 @@ function loadRegistered(opts) {
     for (let i = 0; i < 10; i++) await new Promise((r) => setImmediate(r));
     return els.lookupResult;
   }
-  return { els, fetchCalls, submit };
+  return { els, fetchCalls, fetchOpts, submit };
 }
 
 module.exports = { loadRegistered };

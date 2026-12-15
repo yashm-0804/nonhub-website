@@ -4,7 +4,6 @@
   var EV = C.event || {};
   var CACHE_KEY = "nonhub_count";
   var reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  var finePointer = window.matchMedia("(hover: hover) and (pointer: fine)").matches;
 
   function $all(sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); }
   function get(obj, path) { return path.split(".").reduce(function (o, k) { return o == null ? undefined : o[k]; }, obj); }
@@ -64,14 +63,11 @@
   $all("[data-register]").forEach(function (a) { a.href = registerUrl; });
 
   /* ---------- Nav: mobile menu, scrolled state, active section ---------- */
-  var nav = document.getElementById("nav");
-  var bar = nav ? nav.querySelector(".nav__bar") : null;
   var toggle = document.getElementById("navToggle");
   var links = document.getElementById("navLinks");
   if (toggle && links) {
     var setOpen = function (open) {
       links.classList.toggle("is-open", open);
-      if (bar) bar.classList.toggle("is-open", open);
       document.body.classList.toggle("menu-open", open);
       toggle.setAttribute("aria-expanded", open ? "true" : "false");
       toggle.setAttribute("aria-label", open ? "Close menu" : "Open menu");
@@ -82,47 +78,6 @@
       if (e.key === "Escape" && links.classList.contains("is-open")) { setOpen(false); toggle.focus(); }
     });
   }
-
-  /* ---------- Live IST clock in the top bar ---------- */
-  var clocks = $all("[data-clock]");
-  if (clocks.length) {
-    var paintClock = function () {
-      var t;
-      try { t = new Date().toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kolkata" }); }
-      catch (e) { t = ""; }
-      clocks.forEach(function (el) { if (t) el.textContent = t; });
-    };
-    paintClock();
-    setInterval(paintClock, 20000);
-  }
-
-  /* ---------- FAQ: one question at a time (a plain list without JavaScript) ---------- */
-  $all("[data-carousel]").forEach(function (box) {
-    var items = $all(".qa__item", box);
-    if (items.length < 2) return;
-    var at = 0;
-    var navEl = document.createElement("div");
-    navEl.className = "qa__nav";
-    var prev = document.createElement("button"); prev.type = "button"; prev.className = "qa__btn"; prev.setAttribute("aria-label", "Previous question"); prev.textContent = "←";
-    var count = document.createElement("span"); count.className = "qa__count"; count.setAttribute("aria-live", "polite");
-    var next = document.createElement("button"); next.type = "button"; next.className = "qa__btn"; next.setAttribute("aria-label", "Next question"); next.textContent = "→";
-    navEl.appendChild(prev); navEl.appendChild(count); navEl.appendChild(next);
-    box.querySelector(".qa__list").insertAdjacentElement("afterend", navEl);
-    var pad2 = function (n) { return (n < 10 ? "0" : "") + n; };
-    var show = function (i) {
-      at = (i + items.length) % items.length;
-      items.forEach(function (li, k) { li.classList.toggle("is-active", k === at); });
-      count.textContent = pad2(at + 1) + " / " + pad2(items.length);
-    };
-    prev.addEventListener("click", function () { show(at - 1); });
-    next.addEventListener("click", function () { show(at + 1); });
-    box.addEventListener("keydown", function (e) {
-      if (e.key === "ArrowLeft") show(at - 1);
-      if (e.key === "ArrowRight") show(at + 1);
-    });
-    box.classList.add("is-carousel");
-    show(0);
-  });
 
   /* ---------- Pause motion (nav button): stops the tape, glows and live dots ---------- */
   var MOTION_KEY = "nonhub_motion";
@@ -210,24 +165,41 @@
       return r.json();
     }).then(function (d) {
       if (!d || typeof d.count !== "number") throw new Error("Bad response");
+      // register.js listens for this to learn which payment methods are on (d.payments).
+      try { document.dispatchEvent(new CustomEvent("nonhub:count", { detail: d })); } catch (e) {}
       return d.count;
     });
   }
 
+  // Polling is gentle on the free-tier backend: at most once a minute, never while the tab is hidden,
+  // and it backs off (x2, up to 10 min) after errors. A visible tab refreshes when it comes back.
+  var failures = 0, timer = null, lastOk = 0;
   function refresh() {
-    return fetchCount().then(setCount).catch(function (err) {
+    return fetchCount().then(function (n) { failures = 0; lastOk = Date.now(); setCount(n); }).catch(function (err) {
+      failures++;
       console.warn("[NON HUB] Counter unavailable:", err.message);
       if (!current) setCount(Number(C.fallbackCount) || 0);
     });
+  }
+  function every() {
+    var base = Math.max(Number(C.refreshSeconds) || 60, 60) * 1000;
+    return Math.min(base * Math.pow(2, Math.min(failures, 4)), 600000);
+  }
+  function schedule() {
+    clearTimeout(timer);
+    if (document.hidden) return;
+    timer = setTimeout(function () { refresh().then(schedule); }, every());
   }
 
   if (counterEls.length) {
     var cached = null;
     try { cached = localStorage.getItem(CACHE_KEY); } catch (e) {}
     if (cached !== null && C.counterEndpoint) { current = Number(cached) || 0; paint(current); renderSeats(current); }
-    refresh();
-    var every = Math.max(Number(C.refreshSeconds) || 60, 15) * 1000;
-    setInterval(function () { if (!document.hidden) refresh(); }, every);
+    refresh().then(schedule);
+    document.addEventListener("visibilitychange", function () {
+      if (document.hidden) { clearTimeout(timer); return; }
+      if (Date.now() - lastOk > every()) refresh().then(schedule); else schedule();
+    });
   }
 
   /* ---------- Countdowns ---------- */
@@ -249,19 +221,6 @@
     };
     if (tick()) { var iv = setInterval(function () { if (!tick()) clearInterval(iv); }, 15000); }
   }
-
-  /* ---------- Reactive effects ---------- */
-  // Cursor spotlight on cards
-  if (finePointer) {
-    document.addEventListener("pointermove", function (e) {
-      var el = e.target.closest && e.target.closest("[data-spot]");
-      if (!el) return;
-      var r = el.getBoundingClientRect();
-      el.style.setProperty("--mx", (e.clientX - r.left) + "px");
-      el.style.setProperty("--my", (e.clientY - r.top) + "px");
-    }, { passive: true });
-  }
-
 
   /* Exposed for the confirmation page and for testing */
   window.NON_HUB_API = { fetchCount: fetchCount, refresh: refresh, setCount: setCount };
