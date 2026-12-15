@@ -53,7 +53,7 @@ http.createServer((req, res) => {
   try { rel = decodeURIComponent(url.pathname === "/" ? "/index.html" : url.pathname); } catch (e) { return send(res, 400, "text/plain", "Bad request"); }
   if (rel.includes("\0")) return send(res, 400, "text/plain", "Bad request");
   const file = path.normalize(path.join(ROOT, rel));
-  if (!file.startsWith(ROOT + path.sep) || /[\\/]\.|node_modules/.test(path.relative(ROOT, file))) return send(res, 404, "text/plain", "Not found");
+  if (!file.startsWith(ROOT + path.sep) || /(^|[\\/])\.|node_modules/.test(path.relative(ROOT, file))) return send(res, 404, "text/plain", "Not found");
   fs.readFile(file, (err, data) => {
     if (err) return send(res, 404, "text/plain", "Not found");
     let body = data;

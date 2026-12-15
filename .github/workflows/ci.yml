@@ -27,7 +27,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-      - run: node --test tests/
+      - run: node --test
 
   gitleaks:
     name: gitleaks
@@ -51,7 +51,7 @@ jobs:
           curl -fsSL --retry 3 --max-time 120 -o "$dir/$sums" "$base/$sums"
           (cd "$dir" && grep " ${tar_name}\$" "$sums" | sha256sum -c -)
           tar -xzf "$dir/$tar_name" -C "$dir" gitleaks
-          install "$dir/gitleaks" /usr/local/bin/gitleaks
-          gitleaks version
+          mkdir -p "$HOME/.local/bin" && install "$dir/gitleaks" "$HOME/.local/bin/gitleaks" && echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          "$HOME/.local/bin/gitleaks" version
       - name: Scan git history
         run: gitleaks git --redact -v --exit-code 1 .

@@ -8,7 +8,7 @@
 # (docs.netlify.com/build/configure-builds/manage-dependencies/, checked 2026-12-16).
 [build]
   publish = "."
-  command = "node --test tests/"
+  command = "node --test"
 
 [build.environment]
   NODE_VERSION = "24"
@@ -16,7 +16,7 @@
 # Netlify settings for the NON HUB site (publish directory = this folder, no build step).
 # Security headers: see SECURITY_AUDIT.md (B2). Keep the Content-Security-Policy below in sync with the
 # <meta http-equiv="Content-Security-Policy"> tag in index.html, registered.html and 404.html
-# and register.html (the meta copy leaves out frame-ancestors, which browsers ignore in <meta>). `node --test tests/` checks this.
+# and register.html (the meta copy leaves out frame-ancestors, which browsers ignore in <meta>). `node --test` checks this.
 # Razorpay (online payment on register.html) needs: script checkout/cdn.razorpay.com, frames api/checkout.razorpay.com,
 # connections api.razorpay.com and lumberjack.razorpay.com (its error reporting). Nothing else was opened up.
 

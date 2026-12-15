@@ -6,9 +6,9 @@ Two things go live separately: the **site** (Netlify, from this repo) and the **
 
 ### Site (Netlify)
 
-1. Work on a branch and open a pull request into `main`. GitHub Actions (`.github/workflows/ci.yml`) runs `node --test tests/` and a gitleaks scan. Do not merge on red.
+1. Work on a branch and open a pull request into `main`. GitHub Actions (`.github/workflows/ci.yml`) runs `node --test` and a gitleaks scan. Do not merge on red.
 2. Merge to `main`. Netlify builds on every push to `main`.
-3. The build command in `netlify.toml` is `node --test tests/` (Node 24, pinned). If any test fails, the build fails and **the previous deploy stays live**. If it passes, Netlify publishes the repo root (`publish = "."`). The build adds no files, so what is served is the repo as committed. Repo-only paths (`/tests/*`, `/tools/*`, `/apps-script/*`, `/.git/*`, `/Form/*`, markdown files, `netlify.toml`) return 404 through the redirects in `netlify.toml`.
+3. The build command in `netlify.toml` is `node --test` (Node 24, pinned). If any test fails, the build fails and **the previous deploy stays live**. If it passes, Netlify publishes the repo root (`publish = "."`). The build adds no files, so what is served is the repo as committed. Repo-only paths (`/tests/*`, `/tools/*`, `/apps-script/*`, `/.git/*`, `/Form/*`, `/.github/*`, `README.md`, `SECURITY_AUDIT.md`, `DEPLOY.md`, `netlify.toml`) return 404 through the redirects in `netlify.toml`.
 4. Check the deploy log in Netlify (Deploys tab) shows the tests passing, then open the live site and `register.html`.
 
 ### Backend (`apps-script/Code.gs`)
@@ -57,4 +57,3 @@ Also in Netlify (Site configuration -> Build & deploy): leave "Build settings" b
 
 - Nothing stops a bypassed or admin push to `main` until branch protection (3.1) is on; the Netlify test gate only checks the tests, not who pushed.
 - Changing `upiId` or `upiQr` in `assets/js/config.js` changes where money goes. Review any diff touching it with extra care.
-- This file and `.github/` sit in the publish root. If they should not be public, add 404 redirects for `/DEPLOY.md` and `/.github/*` to `netlify.toml` and `tests/headers.test.js`.
