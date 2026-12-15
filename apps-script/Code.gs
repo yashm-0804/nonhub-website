@@ -52,9 +52,8 @@ var CONFIG = {
 
 // Column order of the Registrations tab (setupSheet writes these headers; writes find columns by exact name).
 var COLUMNS = [
-  'Registration ID', 'Created at', 'Status', 'Full name', 'Email', 'WhatsApp phone', 'City',
-  'College', 'Degree', 'Branch', 'Year of study', 'Track', 'Stage', 'LinkedIn', 'GitHub / portfolio',
-  'Heard about us', 'Agreed to terms', 'Updates opt-in',
+  'Registration ID', 'Created at', 'Status', 'Full name', 'Email', 'WhatsApp phone',
+  'College', 'Degree', 'Year of study', 'Track', 'Agreed to terms',
   'Payment method', 'Amount (INR)', 'Razorpay order ID', 'Razorpay payment ID', 'UPI transaction ID (UTR)',
   'Paid at', 'Token hash', 'Notes'
 ];
@@ -64,12 +63,7 @@ var STATUSES = ['Pending payment', 'Payment submitted', 'Paid', 'Verified', 'Rej
 var CHOICES = {
   degree: ['B.Tech / B.E.', 'BCA', 'B.Sc', 'BBA', 'B.Com', 'BA', 'M.Tech / M.E.', 'MCA', 'MBA', 'M.Sc', 'Diploma', 'Other'],
   year: ['1st year', '2nd year', '3rd year', '4th year', '5th year', 'Graduated'],
-  track: ['Entrepreneur', 'Engineer'],
-  stage: {
-    Entrepreneur: ['Exploring ideas', 'Have an idea', 'Building a prototype', 'Have users or revenue'],
-    Engineer: ['Exploring roles', 'Preparing for internships', 'Preparing for placements', 'Already working or interning']
-  },
-  heard: ['Instagram', 'LinkedIn', 'WhatsApp group', 'College club or E-Cell', 'A friend', 'Nexus of Nerds website', 'Other']
+  track: ['Entrepreneur', 'Engineer']
 };
 
 /* =====================================================================
@@ -208,11 +202,9 @@ function register_(d) {
     var token = newToken_();
     var values = {
       'Status': 'Pending payment',
-      'Full name': f.name, 'Email': f.email, 'WhatsApp phone': f.phone, 'City': f.city,
-      'College': f.college, 'Degree': f.degree, 'Branch': f.branch, 'Year of study': f.year,
-      'Track': f.track, 'Stage': f.stage, 'LinkedIn': f.linkedin, 'GitHub / portfolio': f.github,
-      'Heard about us': f.heard,
-      'Agreed to terms': 'Yes', 'Updates opt-in': f.updates ? 'Yes' : 'No',
+      'Full name': f.name, 'Email': f.email, 'WhatsApp phone': f.phone,
+      'College': f.college, 'Degree': f.degree, 'Year of study': f.year, 'Track': f.track,
+      'Agreed to terms': 'Yes',
       'Amount (INR)': String(CONFIG.FEE_INR), 'Token hash': sha256_(token)
     };
     var regId;
@@ -254,32 +246,17 @@ function validate_(d) {
   if (!/^[6-9]\d{9}$/.test(digits)) errors.phone = 'Enter a 10-digit Indian mobile number.';
   f.phone = '+91 ' + digits;
 
-  f.city = str('city', 60);   // optional: NON HUB is online
-  if (f.city.length === 1) errors.city = 'Enter your city, or leave it blank.';
   f.college = str('college', 120);
   if (f.college.length < 2) errors.college = 'Enter your college.';
   f.degree = choice_(d.degree, CHOICES.degree);
   if (!f.degree) errors.degree = 'Choose your degree.';
-  f.branch = str('branch', 80);
-  if (f.branch.length < 2) errors.branch = 'Enter your branch or major.';
   f.year = choice_(d.year, CHOICES.year);
   if (!f.year) errors.year = 'Choose your year.';
 
   f.track = choice_(d.track, CHOICES.track);
   if (!f.track) errors.track = 'Choose a track.';
-  f.stage = f.track ? choice_(d.stage, CHOICES.stage[f.track]) : '';
-  if (!f.stage) errors.stage = 'Choose where you are right now.';
-
-  f.linkedin = str('linkedin', 200);
-  if (f.linkedin && !/^https:\/\/([a-z]{2,3}\.)?linkedin\.com\/\S+$/i.test(f.linkedin)) errors.linkedin = 'Use your full LinkedIn link, starting with https://';
-  f.github = str('github', 200);
-  if (f.github && !/^https:\/\/[^\s/$.?#][^\s]*$/i.test(f.github)) errors.github = 'Use a full link starting with https://';
-
-  f.heard = choice_(d.heard, CHOICES.heard);
-  if (!f.heard) errors.heard = 'Tell us how you heard about NON HUB.';
 
   if (d.terms !== true) errors.terms = 'Please accept the terms to continue.';
-  f.updates = d.updates === true;
 
   return Object.keys(errors).length ? { errors: errors } : { fields: f };
 }
@@ -445,6 +422,7 @@ function sendConfirmation_(t, i) {
 function setupSheet() {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var sh = ss.getSheetByName(CONFIG.SHEET_NAME) || ss.insertSheet(CONFIG.SHEET_NAME);
+  sh.getRange(1, 1, 1, sh.getMaxColumns()).clearContent();   // drop headers from an older layout
   sh.getRange(1, 1, 1, COLUMNS.length).setValues([COLUMNS]).setFontWeight('bold');
   sh.setFrozenRows(1);
   // Plain text, so phone numbers, UTRs and IDs are never turned into numbers or dates.

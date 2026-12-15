@@ -27,7 +27,7 @@ window.NON_HUB = {
   // URL of the deployed Apps Script web app (see apps-script/Code.gs + README). It is the backend for
   // the registration form, the live counter and the registration lookup.
   // Leave empty to show `fallbackCount` instead of a live number (the form then can't submit).
-  counterEndpoint: "",
+  counterEndpoint: "https://script.google.com/macros/s/AKfycbzr_K2vOlbPldLwIgMgxIvZJbcFmtNAemSloKn3ABuQ2I6r8ZczBEFcUALbr6aJaQSJoQ/exec",
 
   // Shown when counterEndpoint is empty or unreachable.
   fallbackCount: 0,

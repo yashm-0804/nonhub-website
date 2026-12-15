@@ -20,11 +20,9 @@ const row = (g, i) => Object.fromEntries(Object.entries(raw(g, i)).map(([k, v]) 
 
 const PERSON = {
   action: "register",
-  name: "Asha Rao", email: "Asha@College.edu", phone: "+91 98765 43210", city: "Pune",
-  college: "COEP Technological University", degree: "B.Tech / B.E.", branch: "Computer Engineering", year: "3rd year",
-  track: "Entrepreneur", stage: "Have an idea",
-  linkedin: "https://www.linkedin.com/in/asha-rao", github: "", heard: "Instagram",
-  terms: true, updates: true, website: ""
+  name: "Asha Rao", email: "Asha@College.edu", phone: "+91 98765 43210",
+  college: "COEP Technological University", degree: "B.Tech / B.E.", year: "3rd year",
+  track: "Entrepreneur", terms: true, website: ""
 };
 const reg = (g, extra) => g.post(Object.assign({}, PERSON, extra));
 const sign = (orderId, payId, secret) => crypto.createHmac("sha256", secret).update(orderId + "|" + payId).digest("hex");
@@ -47,7 +45,9 @@ test("register: a valid person gets an ID, a one-time token, and a 'Pending paym
   assert.equal(x["WhatsApp phone"], "+91 9876543210");
   assert.equal(x["Track"], "Entrepreneur");
   assert.equal(x["Agreed to terms"], "Yes");
-  assert.equal(x["Updates opt-in"], "Yes");
+  assert.equal(x["College"], "COEP Technological University");
+  assert.equal(x["Degree"], "B.Tech / B.E.");
+  assert.equal(x["Year of study"], "3rd year");
   assert.equal(x["Amount (INR)"], "499");
 });
 
@@ -62,22 +62,25 @@ test("register: only a hash of the token is stored, never the token", () => {
 
 test("register: every field is validated on the server, with a message per field", () => {
   const g = fresh();
-  const r = reg(g, { name: "", email: "nope", phone: "12345", city: "P", college: "", degree: "PhD in Vibes", branch: "",
-    year: "9th year", track: "Astronaut", linkedin: "javascript:alert(1)", github: "ftp://x", heard: "", terms: false }).body;
+  const r = reg(g, { name: "", email: "nope", phone: "12345", college: "", degree: "PhD in Vibes",
+    year: "9th year", track: "Astronaut", terms: false }).body;
   assert.equal(r.ok, false);
   assert.equal(r.error, "invalid");
-  for (const k of ["name", "email", "phone", "city", "college", "degree", "branch", "year", "track", "stage", "linkedin", "github", "heard", "terms"]) {
+  for (const k of ["name", "email", "phone", "college", "degree", "year", "track", "terms"]) {
     assert.ok(r.fields[k], "no error for " + k);
   }
   assert.equal(g.state.values.length, 1, "nothing written");
 });
 
-test("register: the stage must belong to the chosen track", () => {
+test("register: only the short form's fields are stored; extra keys sent by a client are ignored", () => {
   const g = fresh();
-  const r = reg(g, { track: "Engineer", stage: "Have an idea" }).body;
-  assert.equal(r.ok, false);
-  assert.ok(r.fields.stage);
-  assert.equal(reg(fresh(), { track: "Engineer", stage: "Preparing for placements" }).body.ok, true);
+  assert.equal(reg(g, { track: "Engineer", city: "Pune", linkedin: "https://x", Notes: "hi", Status: "Paid" }).body.ok, true);
+  const x = row(g, 0);
+  assert.equal(x["Track"], "Engineer");
+  assert.equal(x["Status"], "Pending payment");
+  assert.equal(x["Notes"], "");
+  assert.deepEqual(JSON.parse(JSON.stringify(g.ctx.COLUMNS.slice(0, 11))), ["Registration ID", "Created at", "Status", "Full name", "Email",
+    "WhatsApp phone", "College", "Degree", "Year of study", "Track", "Agreed to terms"]);
 });
 
 test("register: Indian mobile numbers are normalised (+91, 0 prefix, spaces) and others rejected", () => {
@@ -103,17 +106,20 @@ test("register: a filled honeypot field is refused and writes nothing", () => {
 
 test("register: values that Sheets would run as formulas are stored inert", () => {
   const g = fresh();
-  assert.equal(reg(g, { college: "=HYPERLINK(\"http://evil\",\"x\")", branch: "@SUM(1)", city: "+cmd|' /C calc'!A0" }).body.ok, true);
-  const x = raw(g, 0);
-  assert.match(x["College"], /^'=/);
-  assert.match(x["Branch"], /^'@/);
-  assert.match(x["City"], /^'\+/);
+  assert.equal(reg(g, { college: "=HYPERLINK(\"http://evil\",\"x\")", name: "Asha Rao" }).body.ok, true);
+  assert.match(raw(g, 0)["College"], /^'=/);
+  const g2 = fresh();
+  assert.equal(reg(g2, { college: "+cmd|' /C calc'!A0" }).body.ok, true);
+  assert.match(raw(g2, 0)["College"], /^'\+/);
+  const g3 = fresh();
+  assert.equal(reg(g3, { college: "@SUM(1)" }).body.ok, true);
+  assert.match(raw(g3, 0)["College"], /^'@/);
 });
 
 test("register: control and bidi characters are stripped", () => {
   const g = fresh();
-  reg(g, { city: "Pu‮ne\u0007" });
-  assert.equal(row(g, 0)["City"], "Pune");
+  reg(g, { college: "CO‮EP\u0007" });
+  assert.equal(row(g, 0)["College"], "COEP");
 });
 
 test("register: a confirmed email cannot register twice", () => {
@@ -128,17 +134,11 @@ test("register: a confirmed email cannot register twice", () => {
 test("register: an unfinished earlier attempt is reused, not duplicated, and its old token stops working", () => {
   const g = fresh();
   const first = reg(g).body;
-  const second = reg(g, { city: "Mumbai" }).body;
+  const second = reg(g, { college: "IIT Bombay" }).body;
   assert.equal(second.registrationId, first.registrationId);
   assert.equal(g.state.values.length, 2, "still one row");
-  assert.equal(row(g, 0)["City"], "Mumbai");
+  assert.equal(row(g, 0)["College"], "IIT Bombay");
   assert.equal(g.post({ action: "utr", registrationId: first.registrationId, token: first.token, utr: "412345678901" }).body.error, "not_found");
-});
-
-test("register: city is optional (NON HUB is online)", () => {
-  const g = fresh();
-  assert.equal(reg(g, { city: "" }).body.ok, true);
-  assert.equal(row(g, 0)["City"], "");
 });
 
 test("register: no seat limit by default (online), so registrations are never refused as full", () => {

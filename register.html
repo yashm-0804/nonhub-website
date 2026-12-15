@@ -44,55 +44,44 @@
         <div class="counter" aria-live="polite">
           <p class="counter__row"><span class="live-dot" aria-hidden="true"></span><b class="counter__num" data-counter>0</b> students registered so far</p>
         </div>
-        <p class="reg__note">About three minutes. Your place is confirmed once your payment is verified.</p>
+        <p class="reg__note">Takes about a minute. Your place is confirmed once your payment is verified.</p>
       </aside>
 
       <!-- ============ The form ============ -->
       <section class="reg__card" aria-labelledby="reg-heading">
         <h2 class="sr-only" id="reg-heading">Registration form</h2>
-        <ol class="reg__steps" id="regSteps" aria-label="Progress">
-          <li data-step-dot="1">You</li>
-          <li data-step-dot="2">College</li>
-          <li data-step-dot="3">Track</li>
-          <li data-step-dot="4">Payment</li>
-        </ol>
-
         <noscript><p class="reg__alert">Registration needs JavaScript. Please turn it on, or open this page in another browser.</p></noscript>
         <p class="reg__alert" id="regAlert" role="alert" hidden></p>
 
-        <form id="regForm" novalidate>
+        <form id="regForm" class="reg__form" novalidate>
           <!-- Bot trap: people never see or fill this. -->
           <div class="hp" aria-hidden="true"><label for="website">Website</label><input id="website" name="website" type="text" tabindex="-1" autocomplete="off" /></div>
 
-          <fieldset class="reg__step" data-step="1">
+          <fieldset class="reg__group">
             <legend>About you</legend>
             <div class="field">
               <label for="f-name">Full name</label>
               <input id="f-name" name="name" type="text" autocomplete="name" maxlength="80" required aria-describedby="e-name" />
               <p class="field__err" id="e-name"></p>
             </div>
-            <div class="field">
-              <label for="f-email">Email</label>
-              <input id="f-email" name="email" type="email" autocomplete="email" maxlength="254" required aria-describedby="h-email e-email" />
-              <p class="field__hint" id="h-email">Your confirmation and the joining link go here.</p>
-              <p class="field__err" id="e-email"></p>
+            <div class="field-row">
+              <div class="field">
+                <label for="f-email">Email</label>
+                <input id="f-email" name="email" type="email" autocomplete="email" maxlength="254" required aria-describedby="h-email e-email" />
+                <p class="field__hint" id="h-email">Your confirmation and joining link go here.</p>
+                <p class="field__err" id="e-email"></p>
+              </div>
+              <div class="field">
+                <label for="f-phone">WhatsApp number</label>
+                <div class="field__prefix"><span aria-hidden="true">+91</span><input id="f-phone" name="phone" type="tel" inputmode="numeric" autocomplete="tel-national" maxlength="14" required aria-describedby="h-phone e-phone" /></div>
+                <p class="field__hint" id="h-phone">For event updates only.</p>
+                <p class="field__err" id="e-phone"></p>
+              </div>
             </div>
-            <div class="field">
-              <label for="f-phone">WhatsApp number</label>
-              <div class="field__prefix"><span aria-hidden="true">+91</span><input id="f-phone" name="phone" type="tel" inputmode="numeric" autocomplete="tel-national" maxlength="14" required aria-describedby="h-phone e-phone" /></div>
-              <p class="field__hint" id="h-phone">10-digit Indian mobile number. We use it for event updates only.</p>
-              <p class="field__err" id="e-phone"></p>
-            </div>
-            <div class="field">
-              <label for="f-city">City <small>(optional)</small></label>
-              <input id="f-city" name="city" type="text" autocomplete="address-level2" maxlength="60" aria-describedby="e-city" />
-              <p class="field__err" id="e-city"></p>
-            </div>
-            <div class="reg__nav"><span></span><button class="btn btn--lime" type="button" data-next>Continue <span class="btn__arrow" aria-hidden="true">→</span></button></div>
           </fieldset>
 
-          <fieldset class="reg__step" data-step="2" hidden>
-            <legend>Your college</legend>
+          <fieldset class="reg__group">
+            <legend>College</legend>
             <div class="field">
               <label for="f-college">College or university</label>
               <input id="f-college" name="college" type="text" autocomplete="organization" maxlength="120" required aria-describedby="e-college" />
@@ -117,69 +106,33 @@
                 <p class="field__err" id="e-year"></p>
               </div>
             </div>
-            <div class="field">
-              <label for="f-branch">Branch or major</label>
-              <input id="f-branch" name="branch" type="text" maxlength="80" required aria-describedby="h-branch e-branch" />
-              <p class="field__hint" id="h-branch">For example: Computer Science, Mechanical, Commerce.</p>
-              <p class="field__err" id="e-branch"></p>
-            </div>
-            <div class="reg__nav"><button class="btn btn--glass" type="button" data-back>Back</button><button class="btn btn--lime" type="button" data-next>Continue <span class="btn__arrow" aria-hidden="true">→</span></button></div>
           </fieldset>
 
-          <fieldset class="reg__step" data-step="3" hidden>
-            <legend>Your track</legend>
+          <fieldset class="reg__group">
+            <legend>Track</legend>
             <div class="field" role="radiogroup" aria-labelledby="l-track" aria-describedby="e-track">
-              <p class="field__label" id="l-track">Track</p>
+              <p class="field__label" id="l-track">Which track do you want to join?</p>
               <div class="choice">
                 <label class="choice__opt"><input type="radio" name="track" value="Entrepreneur" required /><span><b>Entrepreneur</b><small>Build and test a startup idea</small></span></label>
                 <label class="choice__opt"><input type="radio" name="track" value="Engineer" /><span><b>Engineer</b><small>Internships, jobs and skills</small></span></label>
               </div>
               <p class="field__err" id="e-track"></p>
             </div>
-            <div class="field">
-              <label for="f-stage">Where are you right now?</label>
-              <select id="f-stage" name="stage" required aria-describedby="e-stage" disabled>
-                <option value="">Choose a track first</option>
-              </select>
-              <p class="field__err" id="e-stage"></p>
-            </div>
-            <div class="field-row">
-              <div class="field">
-                <label for="f-linkedin">LinkedIn <small>(optional)</small></label>
-                <input id="f-linkedin" name="linkedin" type="url" inputmode="url" maxlength="200" placeholder="https://www.linkedin.com/in/…" aria-describedby="e-linkedin" />
-                <p class="field__err" id="e-linkedin"></p>
-              </div>
-              <div class="field">
-                <label for="f-github">GitHub or portfolio <small>(optional)</small></label>
-                <input id="f-github" name="github" type="url" inputmode="url" maxlength="200" placeholder="https://…" aria-describedby="e-github" />
-                <p class="field__err" id="e-github"></p>
-              </div>
-            </div>
-            <div class="field">
-              <label for="f-heard">How did you hear about NON HUB?</label>
-              <select id="f-heard" name="heard" required aria-describedby="e-heard">
-                <option value="">Choose…</option>
-                <option>Instagram</option><option>LinkedIn</option><option>WhatsApp group</option><option>College club or E-Cell</option><option>A friend</option><option>Nexus of Nerds website</option><option>Other</option>
-              </select>
-              <p class="field__err" id="e-heard"></p>
-            </div>
-            <details class="reg__terms">
-              <summary>Terms and refund policy</summary>
-              <p data-config="terms">Your place is confirmed once your payment is verified. The fee covers all live sessions and a certificate.</p>
-            </details>
-            <div class="field">
-              <label class="check-line"><input type="checkbox" name="terms" required aria-describedby="e-terms" /><span>My details are correct, and I agree to the terms and refund policy.</span></label>
-              <p class="field__err" id="e-terms"></p>
-            </div>
-            <div class="field">
-              <label class="check-line"><input type="checkbox" name="updates" /><span>Send me NON HUB updates on WhatsApp and email. <small>(optional)</small></span></label>
-            </div>
-            <div class="reg__nav"><button class="btn btn--glass" type="button" data-back>Back</button><button class="btn btn--lime" type="submit" id="regSubmit">Continue to payment <span class="btn__arrow" aria-hidden="true">→</span></button></div>
           </fieldset>
+
+          <details class="reg__terms">
+            <summary>Terms and refund policy</summary>
+            <p data-config="terms">Your place is confirmed once your payment is verified. The fee covers all live sessions and a certificate.</p>
+          </details>
+          <div class="field">
+            <label class="check-line"><input type="checkbox" name="terms" required aria-describedby="e-terms" /><span>My details are correct, and I agree to the terms and refund policy.</span></label>
+            <p class="field__err" id="e-terms"></p>
+          </div>
+          <button class="btn btn--lime reg__submit" type="submit" id="regSubmit">Register and pay <span data-config="event.fee">₹499</span> <span class="btn__arrow" aria-hidden="true">→</span></button>
         </form>
 
         <!-- ============ Payment ============ -->
-        <div class="reg__step reg__pay" id="payStep" data-step="4" hidden>
+        <div class="reg__pay" id="payStep" hidden>
           <h2 class="reg__h">Pay to confirm your place</h2>
           <dl class="reg__summary">
             <div><dt>Registration ID</dt><dd id="payRef">—</dd></div>
@@ -197,10 +150,14 @@
           <div class="pay-opt" id="payUpi" hidden>
             <h3 id="upiHeading">Pay by UPI and send us the transaction ID</h3>
             <div class="upi">
-              <img class="upi__qr" id="upiQr" alt="UPI QR code for the NON HUB fee" width="180" height="180" hidden />
+              <figure class="upi__qr" id="upiQrBox" hidden>
+                <div class="upi__code" id="upiQrCode"></div>
+                <img id="upiQr" alt="UPI QR code for the NON HUB fee" width="180" height="180" hidden />
+                <figcaption>Scan with any UPI app</figcaption>
+              </figure>
               <div>
                 <p class="upi__id">UPI ID: <b id="upiId">—</b> <button class="btn btn--glass btn--sm" type="button" id="upiCopy">Copy</button></p>
-                <p>Pay exactly <b id="upiAmount">₹499</b>, then enter the 12-digit transaction ID (UTR) from your UPI app's receipt.</p>
+                <p>Scan the code (it fills in <b id="upiAmount">₹499</b> and your registration ID for you), or pay that exact amount to the UPI ID above. Then enter the 12-digit transaction ID (UTR) from your UPI app's receipt.</p>
                 <a class="btn btn--glass btn--sm upi__app" id="upiApp" href="#" hidden>Open my UPI app</a>
               </div>
             </div>
@@ -225,6 +182,7 @@
   <script src="assets/js/config.js"></script>
   <script src="assets/js/ui-sound.js"></script>
   <script src="assets/js/main.js"></script>
+  <script src="assets/js/qr.js"></script>
   <script src="assets/js/register.js"></script>
 </body>
 </html>

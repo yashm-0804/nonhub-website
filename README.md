@@ -7,10 +7,11 @@ Static site (HTML/CSS/JS, no build step) for **NON HUB**, a one-day **online** N
 
 ```
 index.html            Landing page (hero, counter, Masters, tracks, agenda, FAQ)
-register.html         Registration form: 1 You → 2 College → 3 Track → 4 Payment
+register.html         Registration: one short form, then payment (Razorpay or UPI QR)
 registered.html       Confirmation page (registration ID, status, lookup by email + last 4 phone digits)
 assets/js/config.js   ← every editable detail lives here (date, fee, UPI ID, terms, backend URL…)
-assets/js/register.js Form steps, validation, Razorpay Checkout, UPI transaction ID
+assets/js/register.js The form, validation, Razorpay Checkout, UPI QR + transaction ID
+assets/js/qr.js       Small QR code generator for the UPI payment QR (no outside library)
 assets/js/main.js     Counter, countdown, nav, effects
 assets/js/registered.js  Confirmation page: status, calendar link, lookup
 apps-script/Code.gs   The backend: registration, payments, counter, lookup, confirmation email
@@ -19,7 +20,7 @@ tests/                node --test tests/  (backend, form/backend contract, secur
 ```
 
 ## How registration works
-1. **Form (`register.html`).** The person fills 3 short steps. Every field is checked in the browser *and again on the server*. A hidden "honeypot" field catches bots.
+1. **Form (`register.html`).** One short form: name, email, WhatsApp number, college, degree, year of study and track (Entrepreneur or Engineer), plus the terms checkbox. Every field is checked in the browser *and again on the server*. A hidden "honeypot" field catches bots.
 2. **Register.** The backend writes a row with status **Pending payment**, a registration ID like `NH-7KQ2MX`, and a one-time token (only its hash is stored) that lets that browser pay for that registration and nothing else.
 3. **Pay.** Two options (either can be switched off):
    - **Razorpay** (UPI, cards, net banking, wallets): the server creates the order for the fixed fee (the browser never sets the price), and verifies Razorpay's signature with your secret key. Status → **Paid**, instantly.
@@ -46,7 +47,7 @@ NON HUB is online, so `seatLimit` is `0` (no seat limit). To cap registrations, 
 After **any** change to `Code.gs`: **Deploy → Manage deployments → Edit → New version**. The live URL keeps serving the old version until you do.
 
 ## 3. Payments
-**UPI (works without any payment account):** put your UPI ID in `config.js → payment.upiId` (and optionally a QR image in `payment.upiQr`). Daily: open the Sheet, filter Status = *Payment submitted*, match each **UPI transaction ID (UTR)** with your bank/UPI app, and set the row to **Verified** (or **Rejected**).
+**UPI (works without any payment account):** put your UPI ID in `config.js → payment.upiId`. The payment step then shows a QR made for each registration (`assets/js/qr.js`, no outside library): scanning it fills in your UPI ID, the exact fee and the note `NON HUB NH-XXXXXX`, so payments are easy to match. A merchant/business UPI ID is best; some apps warn about or limit QR payments to personal IDs. (To show a fixed QR image instead, set `payment.upiQr`.) Daily: open the Sheet, filter Status = *Payment submitted*, match each **UPI transaction ID (UTR)** with your bank/UPI app, and set the row to **Verified** (or **Rejected**).
 
 **Razorpay (instant confirmation):** needs a Razorpay account (KYC done).
 1. Razorpay Dashboard → Settings → API Keys → generate **Test** keys first.

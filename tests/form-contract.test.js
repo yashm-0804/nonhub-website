@@ -5,7 +5,6 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
-const vm = require("node:vm");
 const { loadGas } = require("./helpers/gas");
 
 const ROOT = path.join(__dirname, "..");
@@ -22,7 +21,7 @@ function options(name) {
     .filter((v) => v !== "");
 }
 
-for (const name of ["degree", "year", "heard"]) {
+for (const name of ["degree", "year"]) {
   test("form options for '" + name + "' match the server exactly", () => {
     assert.deepEqual(options(name), CHOICES[name].slice());
   });
@@ -33,17 +32,20 @@ test("track radio values match the server", () => {
   assert.deepEqual(vals, CHOICES.track.slice());
 });
 
-test("stage lists in register.js match the server for each track", () => {
-  const m = js.match(/var STAGES = (\{[\s\S]*?\n {2}\});/);
-  assert.ok(m, "STAGES map not found in register.js");
-  const stages = vm.runInNewContext("(" + m[1] + ")");
-  assert.deepEqual(JSON.parse(JSON.stringify(stages)), JSON.parse(JSON.stringify(CHOICES.stage)));
-});
-
 test("every field the server validates exists in the form", () => {
-  for (const name of ["name", "email", "phone", "city", "college", "degree", "branch", "year", "track", "stage", "linkedin", "github", "heard", "terms", "updates", "website"]) {
+  for (const name of ["name", "email", "phone", "college", "degree", "year", "track", "terms", "website"]) {
     assert.match(html, new RegExp('name="' + name + '"'), "form has no field named " + name);
   }
+});
+
+test("it is one form: no step navigation, and the fields the server dropped are gone", () => {
+  assert.doesNotMatch(html, /data-step|data-next|data-back|reg__steps/);
+  for (const gone of ["city", "branch", "stage", "linkedin", "github", "heard", "updates"]) {
+    assert.doesNotMatch(html, new RegExp('name="' + gone + '"'), gone + " is still in the form");
+  }
+  const rules = js.match(/var RULES = \{([\s\S]*?)\n  \};/)[1];
+  const keys = [...rules.matchAll(/^\s{4}(\w+):/gm)].map((m) => m[1]);
+  assert.deepEqual(keys, ["name", "email", "phone", "college", "degree", "year", "track", "terms"]);
 });
 
 test("the form never posts anywhere by itself (no action, so no personal data in a URL)", () => {
