@@ -21,8 +21,9 @@
   var msg = "I just registered for NON HUB by Nexus of Nerds, a mentorship programme where college students learn from founders and industry Masters. Join me: " + home;
   document.getElementById("shareBtn").href = "https://wa.me/?text=" + encodeURIComponent(msg);
 
-  // Calendar and share buttons ship hidden: a calendar add implies a confirmed place, so they only appear
-  // for the "paid" arrival or after a lookup that reports a verified payment.
+  // Calendar and share buttons ship hidden. They appear for the "paid" arrival (the URL can be typed by anyone, so this is
+  // NOT proof of a place: the buttons are harmless, they hold no personal data) and after a lookup that reports a paid
+  // status (that one is checked by the server). They never appear for "submitted" or "processing".
   function showActions() {
     if (cal && EV.startISO) cal.hidden = false;
     var sb = document.getElementById("shareBtn");
@@ -36,7 +37,7 @@
   var q = new URLSearchParams(location.search || "");
   var ref = String(q.get("ref") || "").toUpperCase(), st = q.get("s");
   var validRef = /^NH-[A-Z0-9]{6}$/.test(ref);
-  var known = validRef && (st === "paid" || st === "submitted");
+  var known = validRef && (st === "paid" || st === "submitted" || st === "processing");
   function setText(id, text) { var el = document.getElementById(id); if (el) el.textContent = text; }
   function setTitle(first, second) {
     var title = document.getElementById("confirmTitle");
@@ -58,6 +59,13 @@
     setText("confirmLead", "Your confirmation email, with your registration ID, is your proof of a place. The joining link and the WhatsApp group follow before the event. No email? Check your status below.");
     setText("nextOne", "Keep your confirmation email: it is your proof of a place.");
     showActions();
+  } else if (known && st === "processing") {
+    // Razorpay has the payment but has not captured it yet (the backend answered pending_capture). Neutral wording:
+    // no "verified", no "confirmed", no tick of a place. The confirmation email is the proof.
+    setTitle("Payment received.", "We're confirming it.");
+    setText("confirmPill", "Payment received");
+    setText("confirmLead", "Payment received. We're confirming with Razorpay; you'll get an email shortly. If nothing arrives within an hour, check your status below.");
+    setText("nextOne", "Watch your inbox for the confirmation email. You can check your status below any time.");
   } else if (known) {
     setTitle("Registration received.", "We're checking your payment.");
     setText("confirmPill", "Payment submitted");

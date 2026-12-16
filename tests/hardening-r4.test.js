@@ -273,15 +273,14 @@ test("BE-R3-2: two rows for one person: the second to be paid says so in Notes (
 
 /* ===================== BE-R3-6: only 'captured' is paid ===================== */
 
-test("BE-R3-6 confirm: a signed but only 'authorized' payment is NOT paid (auto-capture off): not_verified, nothing written, no mail", () => {
+test("BE-R3-6 confirm: a signed but only 'authorized' payment is NOT paid (auto-capture off): no Paid, no mail; R5 answers pending_capture, not an error", () => {
   const { g, rz } = setup();
   const r = reg(g).body;
   const o = order(g, r).body;
   rz.orders.get(o.orderId).status = "attempted";
   rz.payments.push({ id: "pay_AUTHONLY0001", order_id: o.orderId, amount: 49900, status: "authorized" });
-  assert.deepEqual(confirm(g, r, o.orderId, "pay_AUTHONLY0001").body, { ok: false, error: "not_verified" });
+  assert.deepEqual(confirm(g, r, o.orderId, "pay_AUTHONLY0001").body, { ok: true, status: "Payment processing", code: "pending_capture", registrationId: r.registrationId });
   assert.equal(row(g, 0)["Status"], "Pending payment");
-  assert.equal(row(g, 0)["Razorpay payment ID"], "");
   assert.equal(g.state.mails.length, 0);
   g.ctx.reconcilePayments();
   assert.equal(row(g, 0)["Status"], "Pending payment", "reconcile ignores authorized payments too");
@@ -520,7 +519,7 @@ test("BE-R3-9 order / utr: the real per-registration limit is still rate_limited
 
 test("version is bumped to the r4 build", () => {
   const { g } = setup();
-  assert.equal(g.call({ action: "count" }).body.version, "2026-12-16.r4");
+  assert.equal(g.call({ action: "count" }).body.version, "2026-12-16.r5");
 });
 
 test("BE-R3-1: if claiming the e-mail fails after the row became Paid, the payer still gets Paid and the catch-up mails it later", () => {

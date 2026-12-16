@@ -15,21 +15,20 @@
 
   var MESSAGES = {
     already_registered: "This email is already registered.",
-    pending_exists: "This email already has a registration waiting for payment. Continue in the tab where you started, or try again in 15 minutes.",
-    // Shown instead when our own last attempt from this tab got no answer (timeout or dropped connection):
-    // the server may have saved it, but this tab never received the token to continue it.
-    pending_after_timeout: "Your first attempt may have gone through. Wait 15 minutes, or check your status on the confirmation page.",
     full: "Sorry, registrations are full. Follow Nexus of Nerds for the next edition.",
     closed: "Registrations are closed right now.",
     rate_limited: "Too many attempts. Please try again later.",
     busy: "We're busy right now and couldn't take your request. Nothing was saved. Please wait a minute and press Register again.",
+    // The pay and UPI steps have no Register button to press, and nothing may be charged twice, so they say something else.
+    busy_pay: "The server is busy. Nothing was charged twice \u2014 wait a minute and try again.",
+    duplicate_email: "We already have a registration for this email. If that was you, check your status first.",
+    email_ascii: "Use an email address with plain English letters, digits and symbols only (no accented or other characters).",
     online_payment_unavailable: "Online payment isn't available right now. Please use UPI below.",
     payment_error: "We couldn't start the payment. Please try again.",
     not_verified: "We couldn't verify that payment. If money was deducted, don't pay again: contact us with your registration ID.",
     not_found: "Your session expired. Please submit your details again.",
     not_payable: "This registration can't be paid right now. Please contact us with your registration ID.",
     invalid_utr: "Enter the transaction ID (UTR) from your UPI receipt. It's usually 12 digits.",
-    utr_used: "That transaction ID has already been used. Check the receipt and try again.",
     upi_unavailable: "UPI payment isn't available right now.",
     network: "We couldn't reach the server. Check your connection and try again.",
     not_connected: "Registration isn't connected yet. Please try again later.",
@@ -41,7 +40,6 @@
   var alertBox = document.getElementById("regAlert");
   var submitBtn = document.getElementById("regSubmit");
   var session = null; // { registrationId, token, amount, razorpay, upi, name, email, phone, track }
-  var lostAnswer = false; // the last register request got no answer: the row may exist but this tab has no token
   // Reveal the form first: if anything below fails, the person still sees a form (never an empty card).
   // The "opens soon" check and a saved payment step hide it again once they're known.
   form.hidden = false;
@@ -75,7 +73,8 @@
   catch (e) { NAME_RE = /^[^\d!-&(-,\/:-@\[-`{-~]+$/; }
   var RULES = {
     name: function (v) { return v.length >= 2 && NAME_RE.test(v) ? "" : "Enter your full name."; },
-    email: function (v) { return /^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]{2,}$/.test(v) ? "" : "Enter a valid email, like name@college.edu."; },
+    // One line on purpose (tests/form-contract compares it with the server). ASCII only: MailApp can refuse other characters.
+    email: function (v) { return /^(?=[\x00-\x7F]*$)[^\s@,;]+@[^\s@,;]+\.[^\s@,;]{2,}$/.test(v) ? "" : (/[^\x00-\x7F]/.test(v) ? MESSAGES.email_ascii : "Enter a valid email, like name@college.edu."); },
     phone: function (v) { return /^[6-9]\d{9}$/.test(digits10(v)) ? "" : "Enter a 10-digit Indian mobile number."; },
     college: function (v) { return v.length >= 2 ? "" : "Enter your college."; },
     degree: function (v) { return v ? "" : "Choose your degree."; },
@@ -189,7 +188,14 @@
     box.appendChild(a);
   }
   function hideAlert() { alertBox.hidden = true; alertBox.textContent = ""; }
-  function busy(btn, on) { btn.disabled = on; btn.classList.toggle("is-busy", on); }
+  // While a request is in flight the button is disabled, announced as busy, and shows its "Sending…" label (see .btn__sending in the CSS).
+  function busy(btn, on) {
+    btn.disabled = on;
+    btn.classList.toggle("is-busy", on);
+    btn.setAttribute("aria-busy", on ? "true" : "false");
+  }
+  // Pay and UPI steps: "busy" must not tell the person to press Register again.
+  function payMsg(code) { return MESSAGES[code === "busy" ? "busy_pay" : code]; }
 
   form.addEventListener("submit", function (e) {
     e.preventDefault();
@@ -199,10 +205,8 @@
     if (session && session.token) body.token = session.token; // after "Edit my details": proves this tab owns the pending row
     Object.keys(RULES).forEach(function (k) { body[k] = val(k); });
     busy(submitBtn, true);
-    var hadToken = !!body.token;
     post(body).then(function (res) {
       if (res && res.ok) {
-        lostAnswer = false;
         session = {
           registrationId: res.registrationId, token: res.token, amount: res.amount,
           razorpay: !!res.razorpay, upi: !!res.upi,
@@ -210,14 +214,13 @@
         };
         try { sessionStorage.setItem(SESSION_KEY, JSON.stringify(session)); } catch (x) {}
         showPayment();
+        // A separate row for an email we already know: it may be this person's own earlier attempt, so say so.
+        if (res.sameEmail) { showAlert(payAlert, MESSAGES.duplicate_email); addLookupLink(payAlert); }
         return;
       }
       var err = (res && res.error) || "invalid";
-      // No token in this tab, yet the email is pending, right after our own request got no answer:
-      // most likely that request did save, so say so instead of "continue in the tab where you started".
-      var lost = err === "pending_exists" && lostAnswer && !hadToken;
-      showAlert(alertBox, lost ? MESSAGES.pending_after_timeout : (MESSAGES[err] || MESSAGES.invalid));
-      if (err === "already_registered" || err === "pending_exists") addLookupLink(alertBox);
+      showAlert(alertBox, MESSAGES[err] || MESSAGES.invalid);
+      if (err === "already_registered") addLookupLink(alertBox);
       alertBox.focus();
       if (err === "invalid" && res.fields) {
         var first = Object.keys(RULES).filter(function (k) { return res.fields[k]; })[0];
@@ -225,7 +228,6 @@
         if (first) focusField(first);
       }
     }).catch(function (x) {
-      if (x.message === "network") lostAnswer = true;
       showAlert(alertBox, MESSAGES[x.message] || MESSAGES.network);
     }).then(function () { busy(submitBtn, false); });
   });
@@ -299,6 +301,8 @@
             post({ action: "confirm", registrationId: session.registrationId, token: session.token,
               orderId: r.razorpay_order_id, paymentId: r.razorpay_payment_id, signature: r.razorpay_signature })
               .then(function (v) {
+                // Razorpay has the payment but has not captured it yet: not an error. reconcilePayments finishes it and the e-mail follows.
+                if (v && v.ok && v.code === "pending_capture") return finish("processing");
                 if (v && v.ok) return finish("paid");
                 throw new Error((v && v.error) || "not_verified");
               })
@@ -316,7 +320,7 @@
       })
       .catch(function (x) {
         busy(payBtn, false);
-        showAlert(payAlert, MESSAGES[x.message] || MESSAGES.payment_error);
+        showAlert(payAlert, payMsg(x.message) || MESSAGES.payment_error);
       });
   });
 
@@ -374,8 +378,8 @@
       })
       .catch(function (x) {
         busy(btn, false);
-        var msg = MESSAGES[x.message] || MESSAGES.network;
-        if (x.message === "invalid_utr" || x.message === "utr_used") { $("e-utr").textContent = msg; $("f-utr").focus(); }
+        var msg = payMsg(x.message) || MESSAGES.network;
+        if (x.message === "invalid_utr") { $("e-utr").textContent = msg; $("f-utr").focus(); }
         else showAlert(payAlert, msg);
       });
   });

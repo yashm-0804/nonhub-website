@@ -534,6 +534,9 @@ a.master:hover .master__photo img { transform: scale(1.03); }
 
 .btn.is-busy { opacity: .7; pointer-events: none; }
 .btn.is-busy .btn__arrow { animation: nudge .8s ease-in-out infinite alternate; }
+.btn__sending { display: none; }
+.btn.is-busy .btn__sending { display: inline; }
+.btn.is-busy .btn__label { display: none; }
 @keyframes nudge { to { transform: translateX(6px); } }
 .btn--sm { min-height: 38px; padding: 0 1em; font-size: .9rem; }
 

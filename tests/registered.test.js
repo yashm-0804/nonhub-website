@@ -76,6 +76,21 @@ test("a well-formed ref with s=paid says payment received, never 'verified' (the
   assert.doesNotMatch(sub.confirmTitle.firstChild.nodeValue, /in\./);
 });
 
+test("R5: s=processing is a known status with neutral wording: received and confirming, never verified/confirmed, no calendar or share", () => {
+  const e = loadRegistered({ search: "?ref=NH-ABC123&s=processing" }).els;
+  assert.equal(e.rid.textContent, "NH-ABC123");
+  const text = e.confirmTitle.firstChild.nodeValue + e.confirmPill.textContent + e.confirmLead.textContent + e.nextOne.textContent;
+  assert.match(text, /Payment received/);
+  assert.match(e.confirmLead.textContent, /confirming with Razorpay/);
+  assert.match(e.confirmLead.textContent, /email shortly/);
+  assert.doesNotMatch(text, /verified|confirmed|you're in|you are in/i);
+  assert.notEqual(e.calBtn.hidden, false);
+  assert.notEqual(e.shareBtn.hidden, false);
+  for (const search of ["?s=processing", "?ref=NH-ABC12&s=processing"]) {
+    assert.equal(loadRegistered({ search }).els.confirmTitle.firstChild.nodeValue, "", "neutral without a valid ref: " + search);
+  }
+});
+
 test("lookup refuses to send without exactly 4 digits", async () => {
   for (const bad of ["", "321", "abcd", "32100"]) {
     const r = loadRegistered();

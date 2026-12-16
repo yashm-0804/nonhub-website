@@ -101,18 +101,19 @@ test("busy twice stops after one retry, shows the busy message and frees the but
   assert.equal(r.els.regSubmit.disabled, false);
 });
 
-/* ---------- pending_exists, and the lost-answer case ---------- */
+/* ---------- R5: the dead pending_exists / lost-answer branch is gone (the server never sends pending_exists) ---------- */
 
-test("pending_exists on a first attempt gives the normal message and a status link", async () => {
-  const r = loadRegister({ responses: [{ status: 200, body: { ok: false, error: "pending_exists" } }] });
+test("rate_limited is shown, and a code from an old backend that the page no longer knows gets the generic message", async () => {
+  const r = loadRegister({ responses: [{ status: 200, body: { ok: false, error: "rate_limited" } }, { status: 200, body: { ok: false, error: "pending_exists" } }] });
   await r.submit();
-  assert.match(r.els.regAlert.textContent, /waiting for payment/);
-  assert.doesNotMatch(r.els.regAlert.textContent, /first attempt/);
-  assert.ok(r.els.regAlert.kids.some((k) => k.href === "registered.html#lookup"), "status link");
+  assert.match(r.els.regAlert.textContent, /Too many attempts/);
+  await r.submit();
+  assert.match(r.els.regAlert.textContent, /Some details need another look/);
+  assert.equal(r.els.regSubmit.disabled, false);
 });
 
-test("after a timed-out attempt, pending_exists says the first attempt may have gone through, with the lookup link", async () => {
-  const r = loadRegister({ responses: [{ stall: true }, { status: 200, body: { ok: false, error: "pending_exists" } }] });
+test("a timed-out register request shows the network message and frees the button (no 'lost answer' state any more)", async () => {
+  const r = loadRegister({ responses: [{ stall: true }] });
   r.form.fire("submit", { preventDefault() {} });
   await r.tick();
   assert.equal(r.els.regSubmit.disabled, true, "still waiting on the stalled body");
@@ -120,11 +121,74 @@ test("after a timed-out attempt, pending_exists says the first attempt may have 
   await r.tick();
   assert.match(r.els.regAlert.textContent, /couldn't reach the server/);
   assert.equal(r.els.regSubmit.disabled, false, "a stalled body must not leave the button disabled");
+});
 
+test("already_registered still gets the status link", async () => {
+  const r = loadRegister({ responses: [{ status: 200, body: { ok: false, error: "already_registered" } }] });
   await r.submit();
-  assert.match(r.els.regAlert.textContent, /Your first attempt may have gone through\. Wait 15 minutes, or check your status on the confirmation page\./);
-  assert.doesNotMatch(r.els.regAlert.textContent, /tab where you started/);
-  assert.ok(r.els.regAlert.kids.some((k) => k.href === "registered.html#lookup"), "link to registered.html#lookup");
+  assert.match(r.els.regAlert.textContent, /already registered/);
+  assert.ok(r.els.regAlert.kids.some((k) => k.href === "registered.html#lookup"), "status link");
+});
+
+/* ---------- R5 CR-2: 'busy' on the pay / UPI step must not tell the person to press Register ---------- */
+
+const PAY_SESSION = Object.assign({}, SAVED, { razorpay: true });
+const BUSY = { status: 200, body: { ok: false, error: "busy" } };
+
+test("CR-2 pay step: busy says the server is busy, nothing was charged twice, wait and try again (no 'Register')", async () => {
+  const r = loadRegister({ session: PAY_SESSION, responses: [BUSY, BUSY] });
+  r.ctx.Razorpay = function () {};
+  r.els.payBtn.fire("click");
+  await r.tick();
+  assert.equal(r.posts.length, 2, "one automatic retry");
+  assert.equal(r.payAlert.textContent, "The server is busy. Nothing was charged twice \u2014 wait a minute and try again.");
+  assert.doesNotMatch(r.payAlert.textContent, /Register/);
+  assert.equal(r.els.payBtn.disabled, false);
+});
+
+test("CR-2 UPI step: the same busy message", async () => {
+  const r = loadRegister({ session: SAVED, responses: [BUSY, BUSY] });
+  r.els["f-utr"].value = "412345678901";
+  r.els.utrForm.fire("submit", { preventDefault() {} });
+  await r.tick();
+  assert.equal(r.payAlert.textContent, "The server is busy. Nothing was charged twice \u2014 wait a minute and try again.");
+  assert.equal(r.els.utrBtn.disabled, false);
+});
+
+test("CR-2 register step keeps its own wording (Register again)", async () => {
+  const r = loadRegister({ responses: [BUSY, BUSY] });
+  await r.submit();
+  assert.match(r.els.regAlert.textContent, /press Register again/);
+});
+
+/* ---------- R5 CR-1: pending_capture ---------- */
+
+function payThrough(confirmBody) {
+  const r = loadRegister({ session: PAY_SESSION, responses: [
+    { status: 200, body: { ok: true, orderId: "order_ABC123", amount: 49900, currency: "INR", keyId: "rzp_test_x" } },
+    { status: 200, body: confirmBody }] });
+  let opts = null;
+  r.ctx.Razorpay = function (o) { opts = o; this.on = function () {}; this.open = function () {}; };
+  r.els.payBtn.fire("click");
+  return r.tick().then(() => {
+    opts.handler({ razorpay_order_id: "order_ABC123", razorpay_payment_id: "pay_ABC123", razorpay_signature: "a".repeat(64) });
+    return r.tick();
+  }).then(() => r);
+}
+
+test("CR-1 confirm answers pending_capture: go to registered.html with s=processing, no error shown", async () => {
+  const r = await payThrough({ ok: true, status: "Payment processing", code: "pending_capture", registrationId: "NH-ABC123" });
+  assert.equal(r.ctx.location.href, "registered.html?ref=NH-ABC123&s=processing");
+  assert.doesNotMatch(r.payAlert.textContent, /couldn't confirm/);
+  assert.equal(r.store.nonhub_reg_session, undefined, "the saved payment step is cleared");
+});
+
+test("CR-1 confirm Paid still goes to s=paid; not_verified still shows the 'we check every payment' message", async () => {
+  const paid = await payThrough({ ok: true, status: "Paid", registrationId: "NH-ABC123" });
+  assert.equal(paid.ctx.location.href, "registered.html?ref=NH-ABC123&s=paid");
+  const bad = await payThrough({ ok: false, error: "not_verified" });
+  assert.match(bad.payAlert.textContent, /couldn't confirm the payment yet/);
+  assert.equal(bad.ctx.location.href, "");
 });
 
 test("an HTTP error is shown as a network problem and frees the button", async () => {
@@ -153,4 +217,74 @@ test("without Unicode property escapes the form still shows and the name check s
 test("register.js never reads the URL's query or hash, so nothing in it can reach an attribute", () => {
   const src = require("node:fs").readFileSync(require("node:path").join(__dirname, "..", "assets/js/register.js"), "utf8");
   assert.doesNotMatch(src, /location\.(search|hash)|URLSearchParams|document\.URL/);
+});
+
+/* ---------- R5 (round-4 rating): a visible 'Sending…' state, non-ASCII e-mail, the duplicate-email hint ---------- */
+const fs = require("node:fs");
+const path = require("node:path");
+const REG_HTML = fs.readFileSync(path.join(__dirname, "..", "register.html"), "utf8");
+const CSS = fs.readFileSync(path.join(__dirname, "..", "assets", "css", "style.css"), "utf8");
+
+test("Sending…: the Register, Pay and I've-paid buttons each carry a 'Sending…' label that the busy state reveals", () => {
+  for (const id of ["regSubmit", "payBtn", "utrBtn"]) {
+    const m = new RegExp('<button[^>]*id="' + id + '"[^>]*>([\\s\\S]*?)</button>').exec(REG_HTML);
+    assert.ok(m, id);
+    assert.match(m[1], /<span class="btn__sending">Sending…<\/span>/, id + " has the Sending… label");
+    assert.match(m[1], /<span class="btn__label">/, id + " wraps its normal label");
+  }
+  assert.match(CSS, /\.btn__sending\s*\{\s*display:\s*none/);
+  assert.match(CSS, /\.btn\.is-busy \.btn__sending\s*\{\s*display:\s*inline/);
+  assert.match(CSS, /\.btn\.is-busy \.btn__label\s*\{\s*display:\s*none/);
+});
+
+test("Sending…: Register is aria-busy and is-busy while the request is in flight, and both are cleared afterwards", async () => {
+  const r = loadRegister({ responses: [{ stall: true }] });
+  r.form.fire("submit", { preventDefault() {} });
+  await r.tick();
+  assert.equal(r.els.regSubmit.disabled, true);
+  assert.equal(r.els.regSubmit.attrs["aria-busy"], "true");
+  assert.ok(r.els.regSubmit.classList.contains("is-busy"));
+  r.timers[0]();
+  await r.tick();
+  assert.equal(r.els.regSubmit.attrs["aria-busy"], "false");
+  assert.ok(!r.els.regSubmit.classList.contains("is-busy"));
+});
+
+test("Sending…: Pay and I've paid are aria-busy while their request is in flight", async () => {
+  const p = loadRegister({ session: PAY_SESSION, responses: [{ stall: true }] });
+  p.ctx.Razorpay = function () {};
+  p.els.payBtn.fire("click");
+  await p.tick();
+  assert.equal(p.els.payBtn.attrs["aria-busy"], "true");
+  const u = loadRegister({ session: SAVED, responses: [{ stall: true }] });
+  u.els["f-utr"].value = "412345678901";
+  u.els.utrForm.fire("submit", { preventDefault() {} });
+  await u.tick();
+  assert.equal(u.els.utrBtn.attrs["aria-busy"], "true");
+  u.timers[0]();
+  await u.tick();
+  assert.equal(u.els.utrBtn.attrs["aria-busy"], "false");
+});
+
+test("non-ASCII e-mail is refused in the browser with a clear message, and nothing is sent", async () => {
+  const r = loadRegister({ responses: [ok] });
+  r.controls.email.value = "ａsha@college.edu";
+  await r.submit();
+  assert.equal(r.posts.length, 0);
+  assert.equal(r.els["e-email"].textContent, "Use an email address with plain English letters, digits and symbols only (no accented or other characters).");
+  r.controls.email.value = "asha@college.edu";
+  await r.submit();
+  assert.equal(r.posts.length, 1);
+});
+
+test("a separate row for an e-mail we already know (sameEmail) shows the 'check your status first' hint on the pay step", async () => {
+  const r = loadRegister({ responses: [{ status: 200, body: Object.assign({}, ok.body, { sameEmail: true }) }] });
+  await r.submit();
+  assert.equal(r.els.payStep.hidden, false);
+  assert.equal(r.payAlert.hidden, false);
+  assert.match(r.payAlert.textContent, /We already have a registration for this email\. If that was you, check your status first\./);
+  assert.ok(r.payAlert.kids.some((k) => k.href === "registered.html#lookup"), "status link");
+  const plain = loadRegister({ responses: [ok] });
+  await plain.submit();
+  assert.equal(plain.payAlert.hidden, true, "no hint for a first registration");
 });

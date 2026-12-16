@@ -650,7 +650,7 @@ test("CR-1 reconcile: the newest activity is polled first, so a late payer behin
   assert.equal(g.state.mails.length, 1);
 });
 
-test("CR-1 reconcile: a round-robin cursor reaches EVERY row: an old payer behind 100 fresher rows is found within 5 runs", () => {
+test("CR-1 reconcile: a round-robin cursor reaches EVERY row: an old payer behind 100 fresher rows is found within 8 runs (R5: 30 newest + 10 round-robin per run)", () => {
   const { g, rz } = withRz();
   const rows = [];
   for (let n = 0; n < 100; n++) rows.push(addRow(g, rz, n, { ageMin: 5 + (n % 7) }));   // 100 fresh rows, kept warm
@@ -662,7 +662,7 @@ test("CR-1 reconcile: a round-robin cursor reaches EVERY row: an old payer behin
     g.ctx.reconcilePayments(); runs++;
     assert.ok(rz.gets.length <= g.ctx.CONFIG.RECONCILE_MAX_PER_RUN, "bounded per run");
   }
-  assert.ok(runs <= 5, "found after " + runs + " runs");
+  assert.ok(runs <= 8, "found after " + runs + " runs");
   assert.equal(row(g, payer.idx)["Status"], "Paid");
 });
 
