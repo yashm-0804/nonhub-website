@@ -131,9 +131,12 @@ test("register: a confirmed email cannot register twice", () => {
   assert.equal(g.state.values.length, 2);
 });
 
-test("register: an unfinished earlier attempt is reused, not duplicated, and its old token stops working", () => {
+// F2 (round 2): the row is only reusable without its token once it has been idle for CONFIG.PENDING_REUSE_MINUTES
+// (the old test re-registered instantly, which is exactly the overwrite hole). More F2 cases: tests/hardening-r2.test.js.
+test("register: an abandoned earlier attempt is reused, not duplicated, and its old token stops working", () => {
   const g = fresh();
   const first = reg(g).body;
+  g.state.now += (g.ctx.CONFIG.PENDING_REUSE_MINUTES + 1) * 60 * 1000;
   const second = reg(g, { college: "IIT Bombay" }).body;
   assert.equal(second.registrationId, first.registrationId);
   assert.equal(g.state.values.length, 2, "still one row");
@@ -166,9 +169,11 @@ test("register: switched off on the server with ENABLE_REGISTRATION=false", () =
   assert.deepEqual(reg(g).body, { ok: false, error: "closed" });
 });
 
-test("register: rate limited per email per hour", () => {
+test("register: rate limited per email per hour (r2: counted per real row write, so the earlier attempts here were pending_exists)", () => {
   const g = fresh();
-  for (let i = 0; i < 5; i++) reg(g);
+  g.ctx.CONFIG.REGISTER_MAX_PER_EMAIL_PER_HOUR = 1;
+  assert.equal(reg(g).body.ok, true);
+  g.state.now += 16 * 60 * 1000;   // abandoned: a second write is possible, but not within the budget
   assert.deepEqual(reg(g).body, { ok: false, error: "rate_limited" });
 });
 
@@ -326,7 +331,7 @@ test("onSheetEdit: marking a UPI row Verified emails the person and counts the s
   assert.equal(g.call({ action: "count" }).body.count, 0);
   const statusCol = g.ctx.COLUMNS.indexOf("Status") + 1;
   g.state.values[1][statusCol - 1] = "Verified";
-  g.ctx.onSheetEdit({ value: "Verified", range: { getSheet: () => ({ getName: () => "Registrations" }), getColumn: () => statusCol, getRow: () => 2 } });
+  g.ctx.onSheetEdit({ value: "Verified", range: { getSheet: () => ({ getName: () => "Registrations" }), getColumn: () => statusCol, getRow: () => 2, getNumRows: () => 1, getNumColumns: () => 1 } });
   assert.equal(g.state.mails.length, 1);
   assert.equal(g.call({ action: "count" }).body.count, 1);
 });
@@ -336,7 +341,7 @@ test("onSheetEdit: marking a UPI row Verified emails the person and counts the s
 test("lookup: a registered person can check their status with email + last 4 digits", () => {
   const g = fresh();
   reg(g);
-  assert.deepEqual(g.call({ action: "verify", email: "asha@college.edu", last4: "3210" }).body,
+  assert.deepEqual(g.post({ action: "verify", email: "asha@college.edu", last4: "3210" }).body,
     { ok: true, registered: true, firstName: "Asha", status: "Pending payment" });
 });
 
