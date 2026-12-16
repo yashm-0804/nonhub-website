@@ -13,7 +13,7 @@
  *
  *   GET  ?action=count                            → { ok, count, payments:{razorpay,upi}, version }
  *   POST {action:"verify", email, last4}          → { ok, registered, firstName, status }   (never a GET: personal data stays out of URLs)
- *   POST {action:"register", …form fields, token?} → { ok, registrationId, token, amount, razorpay, upi, sameEmail? }
+ *   POST {action:"register", …form fields, token?} → { ok, registrationId, token, amount, razorpay, upi }
  *        token (optional, 64 hex): the one returned by an earlier register; lets the owner of a "Pending payment"
  *        row edit it in place. Without it, an email that already has an UNPAID row (Pending payment / Payment submitted)
  *        gets a NEW, separate row flagged in Notes ("Same email as NH-xxxxxx — check before verifying"); the existing row
@@ -323,7 +323,8 @@ function register_(d) {
       razorpay: hasRazorpay_(),
       upi: !!CONFIG.ENABLE_UPI
     };
-    if (ownRow < 0 && open.length) body.sameEmail = true;   // the browser says "we already have a registration for this email: check your status first"
+    // No "same email" signal in the reply: it would tell anyone whether an email has an unpaid registration
+    // (r5 review CR-1). The pay step shows a generic "registered before? check your status" hint to everyone.
     return out_('register', ownRow < 0 ? 'created' : 'updated', body);
   });
   if (wrote) emailHit_('r', key);

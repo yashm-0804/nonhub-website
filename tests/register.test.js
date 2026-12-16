@@ -277,14 +277,11 @@ test("non-ASCII e-mail is refused in the browser with a clear message, and nothi
   assert.equal(r.posts.length, 1);
 });
 
-test("a separate row for an e-mail we already know (sameEmail) shows the 'check your status first' hint on the pay step", async () => {
+test("the pay step always offers a generic 'check your status first' link (no per-email signal from the server)", async () => {
+  const fs = require("node:fs");
+  const html = fs.readFileSync(require("node:path").join(__dirname, "..", "register.html"), "utf8");
+  assert.match(html, /id="payStep"[\s\S]*?Registered with this email before\? <a href="registered\.html#lookup">Check your status<\/a>/);
   const r = loadRegister({ responses: [{ status: 200, body: Object.assign({}, ok.body, { sameEmail: true }) }] });
   await r.submit();
-  assert.equal(r.els.payStep.hidden, false);
-  assert.equal(r.payAlert.hidden, false);
-  assert.match(r.payAlert.textContent, /We already have a registration for this email\. If that was you, check your status first\./);
-  assert.ok(r.payAlert.kids.some((k) => k.href === "registered.html#lookup"), "status link");
-  const plain = loadRegister({ responses: [ok] });
-  await plain.submit();
-  assert.equal(plain.payAlert.hidden, true, "no hint for a first registration");
+  assert.equal(r.payAlert.hidden, true, "a stray sameEmail field is ignored");
 });

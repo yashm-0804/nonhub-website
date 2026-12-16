@@ -354,13 +354,11 @@ test("non-ASCII e-mail: refused at register with a clear message (the server's E
   assert.equal(reg(g, { email: "asha+tag@college.edu", phone: "9000000006" }).body.ok, true);
 });
 
-test("register: a separate flagged row says so (sameEmail: true) so the browser can show 'check your status first'; first rows and owner edits do not", () => {
+test("register: the reply never says whether the email already has a registration (no sameEmail oracle, r5 review CR-1)", () => {
   const { g } = setup();
   const first = reg(g).body;
-  assert.equal("sameEmail" in first, false);
   const second = reg(g).body;
   assert.equal(second.ok, true);
-  assert.equal(second.sameEmail, true);
-  const edited = reg(g, { token: second.token, college: "IIT Bombay" }).body;
-  assert.equal("sameEmail" in edited, false, "the owner editing their own row");
+  assert.deepEqual(Object.keys(first).sort(), Object.keys(second).sort(), "same reply shape for a first and a repeat email");
+  assert.equal("sameEmail" in second, false);
 });

@@ -21,7 +21,6 @@
     busy: "We're busy right now and couldn't take your request. Nothing was saved. Please wait a minute and press Register again.",
     // The pay and UPI steps have no Register button to press, and nothing may be charged twice, so they say something else.
     busy_pay: "The server is busy. Nothing was charged twice \u2014 wait a minute and try again.",
-    duplicate_email: "We already have a registration for this email. If that was you, check your status first.",
     email_ascii: "Use an email address with plain English letters, digits and symbols only (no accented or other characters).",
     online_payment_unavailable: "Online payment isn't available right now. Please use UPI below.",
     payment_error: "We couldn't start the payment. Please try again.",
@@ -214,8 +213,6 @@
         };
         try { sessionStorage.setItem(SESSION_KEY, JSON.stringify(session)); } catch (x) {}
         showPayment();
-        // A separate row for an email we already know: it may be this person's own earlier attempt, so say so.
-        if (res.sameEmail) { showAlert(payAlert, MESSAGES.duplicate_email); addLookupLink(payAlert); }
         return;
       }
       var err = (res && res.error) || "invalid";
