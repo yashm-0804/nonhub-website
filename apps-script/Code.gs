@@ -51,7 +51,8 @@ var CONFIG = {
   ENABLE_UPI: true,               // manual UPI: person pays, enters the UTR, you mark the row Verified
   REGISTER_MAX_PER_EMAIL_PER_HOUR: 5,
   REGISTER_MAX_PER_MINUTE: 60,    // global; load.md: a 500-person rush is about 50/min. Above ~60 the single script lock collapses anyway
-  AUTH_FAIL_MAX_PER_MINUTE: 60,   // failed order/confirm/utr credential checks a minute, all callers; past it junk is refused without a sheet read
+  AUTH_FAIL_MAX_PER_REG_PER_HOUR: 10, // wrong-token checks an hour for one real registration ID; past it that ID is refused without a sheet read
+  AUTH_FAIL_MAX_PER_MINUTE: 60,   // fallback only, when the known-ID set is too big for the cache: failed credential checks a minute, all callers
   ORDER_CREATE_MAX_PER_HOUR: 300, // Razorpay orders created an hour, all callers (300 x 24 = 7,200 of the 20,000 daily UrlFetch calls)
   PAY_MAX_PER_REG_PER_HOUR: 20,
   PENDING_REUSE_MINUTES: 15,      // a 'Pending payment' row idle this long may be re-registered by someone without its token
@@ -63,7 +64,7 @@ var CONFIG = {
 };
 
 // Column order of the Registrations tab (setupSheet writes these headers; writes find columns by exact name).
-var VERSION = '2026-12-16.r2';   // shown by GET ?action=count so the owner can see which Code.gs is live
+var VERSION = '2026-12-16.r3';   // shown by GET ?action=count so the owner can see which Code.gs is live
 
 var COLUMNS = [
   'Registration ID', 'Created at', 'Status', 'Full name', 'Email', 'WhatsApp phone',
@@ -77,6 +78,9 @@ var LEGACY_HEADERS = { 'timestamp': 'Created at', 'name': 'Full name', 'phone': 
 var EMAIL_RE = /^[^\s@,;<>"]+@[^\s@,;<>"]+\.[^\s@,;<>"]{2,}$/;
 var HOUR_MS = 3600000;
 var CRED_CACHE_SECONDS = 21600;   // 6 h, the longest CacheService keeps anything
+var IDS_KEY = 'ids';              // cache: every Registration ID, " NH-AAAAAA NH-BBBBBB " ('*' = too many to cache)
+var IDS_CACHE_SECONDS = 600;
+var IDS_MAX_CHARS = 90000;        // CacheService keeps at most 100 KB a value
 var STATUSES = ['Pending payment', 'Payment submitted', 'Paid', 'Verified', 'Rejected', 'Cancelled'];
 
 // The ONLY moves the code may make on Status. Paid / Verified / Rejected / Cancelled are final for the code:
@@ -162,17 +166,18 @@ function verify_(email, last4) {
     return result_('invalid', { ok: false, error: 'Invalid input' });
   }
 
-  // One budget per mailbox (case, +tag and gmail dots folded). Only wrong guesses use it up, so the owner's own
-  // successful lookups never lock them out, while guessing the 4 digits stays capped at 5 an hour.
+  // One budget per mailbox (case, +tag and gmail dots folded). A guess is spent BEFORE it is checked (inside the lock, so
+  // concurrent requests cannot all slip under the limit) and handed back when it turns out right, so the owner's own
+  // successful lookups never lock them out while guessing the 4 digits stays capped at 5 an hour.
   var key = normEmail_(email);
-  var limited = gate_('v', key, CONFIG.VERIFY_MAX_PER_MINUTE, CONFIG.VERIFY_MAX_PER_EMAIL_PER_HOUR);
+  var limited = gate_('v', key, CONFIG.VERIFY_MAX_PER_MINUTE, CONFIG.VERIFY_MAX_PER_EMAIL_PER_HOUR, true);
   if (limited === 'busy') return result_('busy', { ok: false, error: 'Busy' });
   if (limited) return result_('rate_limited_' + limited, { ok: false, error: 'rate_limited' });
 
   var data = rows_();
   var e = col_(data.headers, CONFIG.EMAIL_HEADER);
   var ph = col_(data.headers, CONFIG.PHONE_HEADER, e);
-  if (e < 0 || ph < 0) return result_('misconfigured', { ok: false, error: 'Lookup unavailable' });
+  if (e < 0 || ph < 0) { emailRefund_('v', key); return result_('misconfigured', { ok: false, error: 'Lookup unavailable' }); }
   var n = CONFIG.NAME_HEADER ? col_(data.headers, CONFIG.NAME_HEADER, e) : -1;
   var s = CONFIG.STATUS_HEADER ? col_(data.headers, CONFIG.STATUS_HEADER) : -1;
 
@@ -188,6 +193,7 @@ function verify_(email, last4) {
     var digits = rawPhone.replace(/\D/g, '');
     if (digits.length < 4 || digits.slice(-4) !== last4) continue;
     var first = n >= 0 ? String(r[n]).trim().split(/\s+/)[0] : '';
+    emailRefund_('v', key);   // a right answer is not a guess
     return result_('found', {
       ok: true,
       registered: true,
@@ -195,7 +201,6 @@ function verify_(email, last4) {
       status: s >= 0 ? String(r[s]).trim().slice(0, 40) : ''
     });
   }
-  emailHit_('v', key);   // a miss: spend one of this mailbox's guesses
   // Unknown email and wrong digits get the same answer. phoneFormatIssue is logged (not told to the caller).
   return result_(phoneFormatIssue ? 'phone_misformatted' : 'not_found', { ok: true, registered: false });
 }
@@ -288,6 +293,7 @@ function register_(d) {
       t.append(values);
     }
     CacheService.getScriptCache().put(credKey_(regId), sha256_(token), CRED_CACHE_SECONDS);   // keeps authed_ in step with the rotated token
+    addKnownId_(regId);
     wrote = pendingRow < 0 || abandoned;   // a brand-new row or a taken-over abandoned one; the owner editing their own row is free
     return out_('register', pendingRow < 0 ? 'created' : (abandoned ? 'reused' : 'updated'), {
       ok: true,
@@ -396,12 +402,16 @@ function order_(d) {
       if (!orderMatches_(o, a.regId)) return out_('order', 'order_mismatch', { ok: false, error: 'payment_error' });
       if (o.status === 'paid') {
         var got = fetchCaptured_(existing);
+        if (got && !got.payment && got.off) flagOffAmount_(t, i, got.off);
         if (!got || !got.payment) return out_('order', 'paid_unmatched', { ok: false, error: 'payment_error' });
         var res = applyPayment_(t, i, String(got.payment.id));
         return out_('order', 'paid_found', res === 'paid' ? { ok: true, status: 'Paid', paid: true } : { ok: false, error: 'not_payable' });
       }
       if (o.status !== 'created' && o.status !== 'attempted') return out_('order', 'order_state', { ok: false, error: 'payment_error' });
-      t.update(i, { 'Created at': stamp_() });   // activity marker: keeps this row "recent" while the person pays
+      // Activity marker: keeps this row "recent" while the person pays. Written at most once per half reuse window, so
+      // polling this route cannot extend a hold (it costs a sheet write too); a real payer still always stays inside the window.
+      var idleMs = Date.now() - stampMs_(t.get(i, 'Created at'));
+      if (isNaN(idleMs) || idleMs >= CONFIG.PENDING_REUSE_MINUTES * 30000) t.update(i, { 'Created at': stamp_() });
       return out_('order', 'reused', { ok: true, orderId: existing, amount: o.amount, currency: 'INR', keyId: keys.id });
     }
 
@@ -433,6 +443,16 @@ function order_(d) {
 function orderMatches_(o, regId) {
   var mine = o.receipt === regId || (o.notes && o.notes.registration_id === regId);
   return !!mine && Number(o.amount) === CONFIG.FEE_INR * 100;
+}
+
+// A payment Razorpay captured on this row's order for an amount other than the current fee (the fee was changed after the
+// order was made, or the order was tampered with). The row is NOT marked Paid; the owner gets a Notes line (once) to decide.
+function flagOffAmount_(t, i, p) {
+  var prev = t.get(i, 'Notes');
+  if (prev.indexOf(String(p.id)) < 0) {
+    t.update(i, { 'Notes': (prev ? prev + '; ' : '') + 'Captured payment ' + p.id + ' amount ' + Number(p.amount) + ' paise differs from the current fee ' + CONFIG.FEE_INR * 100 + ': check it' });
+  }
+  log_('payment', 'amount_mismatch');
 }
 
 // Verifies the signature Razorpay Checkout returns (HMAC-SHA256 of "order_id|payment_id" with the secret).
@@ -588,6 +608,16 @@ function reconcilePayments() {
       continue;
     }
     streak = 0;
+    if (!got.payment && got.off) {   // captured for another amount: flag it for the owner, never mark Paid
+      try {
+        counts.off = (counts.off || 0) + 1;
+        withLock_(function () {
+          var t = table_(), i = t.find('Registration ID', c.regId);
+          if (i >= 0 && t.get(i, 'Razorpay order ID') === c.orderId) flagOffAmount_(t, i, got.off);
+        });
+      } catch (err) { counts.errors++; }
+      continue;
+    }
     if (!got.payment) { counts.none++; continue; }
     try {
       var outcome = withLock_(function () {
@@ -623,14 +653,55 @@ function onSheetEdit(e) {
   var r1 = Math.max(2, rng.getRow()), r2 = rng.getRow() + rng.getNumRows() - 1;
   if (statusCol < c1 || statusCol > c2 || r2 < 2) return;
   CacheService.getScriptCache().remove('count');
-  var sent = 0;
-  withLock_(function () {
+  // 1) Under the lock, only look and mark: each row to mail gets 'Email sent at' = 'sending <time>' (so no other run, trigger
+  //    or edit can pick it up) and its details are copied out. 2) Mails go out with the lock RELEASED (a MailApp call can take
+  //    seconds, and the lock is what register / order / confirm wait on). 3) Each result is recorded under its own short lock:
+  //    the real time on success, the mark cleared on failure so the hourly catch-up retries it.
+  var jobs = withLock_(function () {
     var t = table_();   // fresh, under the lock
-    for (var i = r1 - 2; i <= r2 - 2 && i < t.rows.length && sent < CONFIG.EMAIL_MAX_PER_RUN; i++) {
-      if (canonStatus_(t.get(i, 'Status')) !== 'Verified') continue;
-      if (sendConfirmation_(t, i) === 'sent') sent++;
+    var quota = Math.max(0, MailApp.getRemainingDailyQuota());
+    var cap = Math.min(CONFIG.EMAIL_MAX_PER_RUN, quota), picked = [];
+    for (var i = r1 - 2; i <= r2 - 2 && i < t.rows.length && picked.length < cap; i++) {
+      if (canonStatus_(t.get(i, 'Status')) !== 'Verified' || t.get(i, 'Email sent at') || !EMAIL_RE.test(t.get(i, 'Email'))) continue;
+      t.update(i, { 'Email sent at': 'sending ' + stamp_() });
+      picked.push(emailJob_(t, i));
     }
+    return picked;
   });
+  if (!Array.isArray(jobs)) { log_('email', 'busy'); return; }
+  var counts = { picked: jobs.length, sent: 0, failed: 0, busy: 0 };
+  jobs.forEach(function (job) {
+    var ok = false;
+    try { MailApp.sendEmail(job.mail); ok = true; } catch (err) { log_('email', 'failed'); }
+    var done = withLock_(function () {
+      var t = table_(), i = t.find('Registration ID', job.regId);   // re-find: rows may have moved
+      if (i < 0 || t.get(i, 'Email sent at').indexOf('sending ') !== 0) return 'gone';
+      t.update(i, { 'Email sent at': ok ? stamp_() : '' });
+      return 'ok';
+    });
+    if (done !== 'ok') { counts.busy++; log_('email', ok ? 'mark_failed' : 'unmark_failed'); }   // sent but unrecorded (rare): the cell still reads 'sending ...', so it is never mailed twice
+    if (ok) counts.sent++; else counts.failed++;
+  });
+  log_('email', 'edit_done', counts);
+}
+
+// What one confirmation e-mail needs, copied out of the row so it can be sent without the lock.
+function emailJob_(t, i) {
+  var id = t.get(i, 'Registration ID'), first = t.get(i, 'Full name').split(/\s+/)[0] || 'there';
+  return { regId: id, mail: confirmationMail_(t.get(i, 'Email'), first, id, t.get(i, 'Track')) };
+}
+function confirmationMail_(to, first, id, track) {
+  return {
+    to: to,
+    subject: 'You\'re in: ' + CONFIG.EVENT_NAME + ' registration ' + id,
+    body: 'Hi ' + first + ',\n\n' +
+      'Your place at ' + CONFIG.EVENT_NAME + ' (online) is confirmed.\n' +
+      'Registration ID: ' + id + '\n' +
+      'Track: ' + track + '\n\n' +
+      'The joining link and the WhatsApp group link will follow before the event.\n' +
+      'Keep this registration ID handy.\n\n' +
+      'Nexus of Nerds'
+  };
 }
 
 /**
@@ -684,19 +755,7 @@ function sendConfirmation_(t, i) {
   if (!EMAIL_RE.test(to)) { log_('email', 'bad_address'); return 'bad_address'; }
   try {
     if (MailApp.getRemainingDailyQuota() < 1) { log_('email', 'quota_exhausted'); return 'quota'; }
-    var first = t.get(i, 'Full name').split(/\s+/)[0] || 'there';
-    var id = t.get(i, 'Registration ID');
-    MailApp.sendEmail({
-      to: to,
-      subject: 'You\'re in: ' + CONFIG.EVENT_NAME + ' registration ' + id,
-      body: 'Hi ' + first + ',\n\n' +
-        'Your place at ' + CONFIG.EVENT_NAME + ' (online) is confirmed.\n' +
-        'Registration ID: ' + id + '\n' +
-        'Track: ' + t.get(i, 'Track') + '\n\n' +
-        'The joining link and the WhatsApp group link will follow before the event.\n' +
-        'Keep this registration ID handy.\n\n' +
-        'Nexus of Nerds'
-    });
+    MailApp.sendEmail(emailJob_(t, i).mail);
   } catch (err) {
     log_('email', 'failed');
     return 'failed';
@@ -725,7 +784,7 @@ function sendConfirmation_(t, i) {
 function setupSheet() {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var sh = ss.getSheetByName(CONFIG.SHEET_NAME) || ss.insertSheet(CONFIG.SHEET_NAME);
-  var done = withLock_(function () { return migrateSheet_(ss, sh); });
+  var done = withLock_(function () { var m = migrateSheet_(ss, sh); textify_(sh); return m; });
   if (done && done.error === 'busy') throw new Error('setupSheet: the script is busy (lock not available). Wait a minute and run it again. Nothing was changed.');
   sh.getRange(1, 1, 1, COLUMNS.length).setFontWeight('bold');
   sh.setFrozenRows(1);
@@ -733,6 +792,18 @@ function setupSheet() {
   sh.getRange(2, 1, sh.getMaxRows() - 1, COLUMNS.length).setNumberFormat('@');
   var statusRule = SpreadsheetApp.newDataValidation().requireValueInList(STATUSES, true).setAllowInvalid(false).build();
   sh.getRange(2, COLUMNS.indexOf('Status') + 1, sh.getMaxRows() - 1, 1).setDataValidation(statusRule);
+}
+
+// Re-writes every data cell as plain text from what the Sheet displays. A cell stored as a number (e.g. an Amount typed in
+// before the column was text, shown right-aligned) becomes the same text; nothing visible changes.
+function textify_(sh) {
+  var vals = sh.getDataRange().getDisplayValues();
+  if (vals.length < 2) return;
+  var w = Math.max(COLUMNS.length, vals[0].length);
+  var body = vals.slice(1).map(function (r) { var o = r.map(String); while (o.length < w) o.push(''); return o; });
+  var rg = sh.getRange(2, 1, body.length, w);
+  rg.setNumberFormat('@');
+  rg.setValues(body);
 }
 
 function migrateSheet_(ss, sh) {
@@ -842,7 +913,9 @@ function table_() {
     names.forEach(function (name) { c(name); });   // every field must have a column before anything is written
     names.forEach(function (name) {
       var k = c(name), v = cell_(obj[name]);
-      sh.getRange(i + 2, k + 1).setValue(v);
+      var rg = sh.getRange(i + 2, k + 1);
+      rg.setNumberFormat('@');   // plain text first, or Sheets turns "499" / a UTR into a number
+      rg.setValue(v);
       self.rows[i][k] = shown(v);
     });
     return i;
@@ -852,7 +925,10 @@ function table_() {
       if (self.headers.indexOf(name) < 0) { log_('table', 'unknown_field'); throw new Error('unknown_field'); }
     });
     var row = self.headers.map(function (h) { return obj.hasOwnProperty(h) ? cell_(obj[h]) : ''; });
-    sh.appendRow(row);
+    var at = sh.getLastRow() + 1;   // under the script lock, so this is the row appendRow would have used
+    var rg = sh.getRange(at, 1, 1, row.length);
+    rg.setNumberFormat('@');          // new rows may lie beyond the formatted area: text before the values go in
+    rg.setValues([row]);
     self.rows.push(row.map(shown));
   };
   return self;
@@ -886,11 +962,14 @@ function heldSeats_(t) {
 }
 
 // Checks registrationId + token. The token is returned once, at registration; only its hash is stored.
-// Cheap rejects first, so junk cannot make the script read the whole sheet:
+// Cheap rejects first, so junk cannot make the script read the whole sheet and real payers are never shed because of it:
 //   1. wrong types / formats are refused with no service call at all;
 //   2. credentials that register_ cached (hash only, 6 h) are accepted with no sheet read;
-//   3. otherwise the sheet decides, but only while fewer than AUTH_FAIL_MAX_PER_MINUTE credential checks have failed in
-//      the current minute (all callers together, approximate and lock-free). Past that, 'rate_limited' and no read.
+//   3. an ID that is not in the cached set of known Registration IDs (one sheet read, kept 10 min, topped up by register_)
+//      is 'not_found' with no sheet read: random junk IDs cost nothing, whatever the volume;
+//   4. a known ID is checked against the sheet, but only while fewer than AUTH_FAIL_MAX_PER_REG_PER_HOUR wrong tokens were
+//      tried for that one ID. The budget belongs to the ID, so a flood aimed at other IDs never touches a real payer.
+//   If the ID set is too big for the cache ('*'), the old global guard applies instead: AUTH_FAIL_MAX_PER_MINUTE failures a minute.
 function authed_(d) {
   var regId = str_(d.registrationId).trim().toUpperCase();
   var token = str_(d.token);
@@ -900,17 +979,41 @@ function authed_(d) {
   var cached = cache.get(credKey_(regId));
   if (cached !== null && safeEqual_(cached, hash)) return { regId: regId };
 
-  var failKey = 'af:' + Math.floor(Date.now() / 60000);
-  var fails = Number(cache.get(failKey)) || 0;
-  if (fails >= CONFIG.AUTH_FAIL_MAX_PER_MINUTE) return { error: 'rate_limited' };
-  var t = table_();
+  var t = null, ids = cache.get(IDS_KEY);
+  if (ids === null) {
+    t = table_();
+    ids = ' ';
+    for (var k = 0; k < t.rows.length; k++) { var id = t.get(k, 'Registration ID'); if (id) ids += id + ' '; }
+    if (ids.length > IDS_MAX_CHARS) ids = '*';
+    cache.put(IDS_KEY, ids, IDS_CACHE_SECONDS);
+  }
+  var failKey = null, fails = 0;
+  if (ids === '*') {
+    failKey = 'af:' + Math.floor(Date.now() / 60000);
+    fails = Number(cache.get(failKey)) || 0;
+    if (fails >= CONFIG.AUTH_FAIL_MAX_PER_MINUTE) return { error: 'rate_limited' };
+  } else {
+    if (ids.indexOf(' ' + regId + ' ') < 0) return { error: 'not_found' };
+    failKey = 'af:' + sha256_(regId);
+    fails = Number(cache.get(failKey)) || 0;
+    if (fails >= CONFIG.AUTH_FAIL_MAX_PER_REG_PER_HOUR) return { error: 'rate_limited' };
+  }
+  if (!t) t = table_();
   var i = t.find('Registration ID', regId);
   if (i < 0 || !safeEqual_(t.get(i, 'Token hash'), hash)) {
-    cache.put(failKey, String(fails + 1), 120);
+    cache.put(failKey, String(fails + 1), ids === '*' ? 120 : 3600);
     return { error: 'not_found' };
   }
   cache.put(credKey_(regId), hash, CRED_CACHE_SECONDS);
   return { regId: regId };
+}
+// register_ calls this (lock held) so a new Registration ID is known at once.
+function addKnownId_(regId) {
+  var cache = CacheService.getScriptCache();
+  var ids = cache.get(IDS_KEY);
+  if (ids === null || ids === '*' || ids.indexOf(' ' + regId + ' ') > -1) return;
+  ids += regId + ' ';
+  cache.put(IDS_KEY, ids.length > IDS_MAX_CHARS ? '*' : ids, IDS_CACHE_SECONDS);
 }
 function credKey_(regId) { return 'a:' + sha256_(regId); }
 
@@ -938,14 +1041,15 @@ function withLock_(fn) {
 // spends that with emailHit_ when the thing it protects really happens).
 // Returns '' when allowed, 'global' or 'email' when over a limit, 'busy' when the lock is unavailable (fail closed).
 // Apps Script cannot see the caller's IP, so limits are per mailbox and overall.
-function gate_(scope, key, maxPerMinute, maxPerEmailHour) {   // key null = global counter only
+function gate_(scope, key, maxPerMinute, maxPerEmailHour, spend) {   // key null = global counter only; spend = take the mailbox hit now
   var lock = LockService.getScriptLock();
   if (!lock.tryLock(3000)) return 'busy';
   try {
     var cache = CacheService.getScriptCache();
     var t = Date.now();
     if (!slideOk_(cache, scope + ':g', 60000, maxPerMinute, t)) return 'global';
-    if (key && emailOver_(scope, key, maxPerEmailHour)) return 'email';
+    if (key && spend) { if (!slideOk_(cache, scope + ':e:' + sha256_(key), 3600000, maxPerEmailHour, t)) return 'email'; }
+    else if (key && emailOver_(scope, key, maxPerEmailHour)) return 'email';
     return '';
   } finally {
     lock.releaseLock();
@@ -960,6 +1064,18 @@ function emailHit_(scope, key) {
   if (!lock.tryLock(3000)) return;
   try { slideAdd_(CacheService.getScriptCache(), scope + ':e:' + sha256_(key), 3600000, Date.now()); }
   finally { lock.releaseLock(); }
+}
+
+// Hands back one mailbox hit spent by gate_(..., spend) (the guess was right). Best effort, never below zero.
+function emailRefund_(scope, key) {
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(3000)) return;
+  try {
+    var cache = CacheService.getScriptCache();
+    var curKey = scope + ':e:' + sha256_(key) + ':' + Math.floor(Date.now() / 3600000);
+    var n = Number(cache.get(curKey)) || 0;
+    if (n > 0) cache.put(curKey, String(n - 1), 7200);
+  } finally { lock.releaseLock(); }
 }
 
 // Mailbox identity for limits and duplicate checks: lower case, "+tag" dropped from the part before the @,
@@ -1026,11 +1142,14 @@ function fetchCaptured_(orderId) {
   var res = rzp_('get', '/v1/orders/' + encodeURIComponent(orderId) + '/payments');
   if (!res && rzpGone_()) return { payment: null, gone: true };   // 4xx: not an order of these keys, which is an answer, not an outage
   if (!res || !res.items) return null;
+  var off = null;
   for (var k = 0; k < res.items.length; k++) {
     var p = res.items[k];
-    if (p && p.status === 'captured' && p.order_id === orderId && Number(p.amount) === CONFIG.FEE_INR * 100 && /^pay_[A-Za-z0-9]+$/.test(String(p.id))) return { payment: p };
+    if (!(p && p.status === 'captured' && p.order_id === orderId && /^pay_[A-Za-z0-9]+$/.test(String(p.id)))) continue;
+    if (Number(p.amount) === CONFIG.FEE_INR * 100) return { payment: p };
+    off = off || p;   // captured, but not for the fee: never makes a row Paid, only gets flagged (flagOffAmount_)
   }
-  return { payment: null };
+  return { payment: null, off: off };
 }
 
 // Hex SHA-256, so cache keys and stored tokens never hold the raw value.

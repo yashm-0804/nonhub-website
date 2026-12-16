@@ -50,7 +50,7 @@ test("F12 count: reports which payment methods the server really has, and the ve
   const a = off.call({ action: "count" }).body;
   assert.equal(a.ok, true);
   assert.deepEqual(a.payments, { razorpay: false, upi: true });
-  assert.match(a.version, /^\d{4}-\d{2}-\d{2}\.r2/);
+  assert.match(a.version, /^\d{4}-\d{2}-\d{2}\.r\d/);
   assert.equal(a.version, off.ctx.VERSION);
   const on = fresh({ props: KEYS });
   assert.deepEqual(on.call({ action: "count" }).body.payments, { razorpay: true, upi: true });
@@ -176,16 +176,7 @@ test("F3 register: the global cap is 60 a minute (what the sheet handles, see lo
   assert.equal(reg(g, { email: "u61@x.edu" }).body.ok, true);
 });
 
-test("F3 authed: after 60 failed credential checks a minute, junk is refused WITHOUT reading the sheet", () => {
-  const g = fresh();
-  const junk = (n) => g.post({ action: "utr", registrationId: "NH-" + String(n).padStart(6, "2").slice(0, 6).replace(/[01OIL]/g, "2"), token: "a".repeat(64), utr: "412345678901" });
-  for (let i = 0; i < 60; i++) assert.equal(junk(i).body.error, "not_found");
-  const reads = g.state.sheetReads;
-  for (let i = 0; i < 20; i++) assert.deepEqual(junk(i).body, { ok: false, error: "rate_limited" });
-  assert.equal(g.state.sheetReads, reads, "no sheet reads while shedding");
-  g.state.now += 61 * 1000;
-  assert.equal(junk(1).body.error, "not_found", "the window moves on");
-});
+// (the global 60-a-minute failure guard now applies only when the known-ID set is too big to cache: see hardening-r3.test.js, R3-1)
 
 test("F3 authed: a person with real credentials still gets through during a junk flood", () => {
   const g = fresh();
@@ -195,7 +186,7 @@ test("F3 authed: a person with real credentials still gets through during a junk
   const u = utr(g, r).body;
   assert.equal(u.ok, true, JSON.stringify(u));
   assert.ok(g.state.sheetReads - reads <= 2, "the credentials were checked without an extra sheet read");
-  assert.equal(g.post({ action: "utr", registrationId: r.registrationId, token: "c".repeat(64), utr: "412345678902" }).body.error, "rate_limited");
+  assert.equal(g.post({ action: "utr", registrationId: r.registrationId, token: "c".repeat(64), utr: "412345678902" }).body.error, "not_found");
 });
 
 test("F3 authed: a rotated token kills the old one immediately (cached credentials stay in step)", () => {

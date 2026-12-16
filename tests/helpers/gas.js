@@ -28,12 +28,16 @@ function loadGas(opts) {
     backups: [],             // names of sheets made by copyTo (setupSheet's pre-migration backup)
     setupCalls: { formats: 0, validations: 0, frozen: 0 },
     validationRules: [],
+    formats: [],             // plain-text ('@') rectangles set through setNumberFormat: [r1, c1, r2, c2]
     uuid: 0,
     flushes: 0,
     lockHeld: false,
     events: []       // ordered "flush" / "release" / "acquire" markers, for lock-ordering tests
   };
 
+  // Like Sheets: a numeric-looking string written to a cell that is NOT plain text is stored as a number.
+  const isText = (r, c) => state.formats.some((f) => r >= f[0] && r <= f[2] && c >= f[1] && c <= f[3]);
+  const parse = (v, r, c) => (typeof v === "string" && /^-?\d+(\.\d+)?$/.test(v) && !isText(r, c) ? Number(v) : v);
   const disp = (c) => (c == null ? "" : String(c).replace(/^'/, ""));
   const sheet = {
     getName() { return "Registrations"; },
@@ -64,14 +68,14 @@ function loadGas(opts) {
           while (state.values.length < row) state.values.push([]);
           const r = state.values[row - 1];
           while (r.length < col) r.push("");
-          r[col - 1] = v;
+          r[col - 1] = parse(v, row, col);
         },
         setValues(vs) {
           vs.forEach((vr, a) => vr.forEach((v, b) => {
             while (state.values.length < row + a) state.values.push([]);
             const r = state.values[row - 1 + a];
             while (r.length < col + b) r.push("");
-            r[col - 1 + b] = v;
+            r[col - 1 + b] = parse(v, row + a, col + b);
           }));
           return this;
         },
@@ -87,11 +91,11 @@ function loadGas(opts) {
           return this;
         },
         setFontWeight() { return this; },
-        setNumberFormat() { state.setupCalls.formats++; return this; },
+        setNumberFormat(f) { state.setupCalls.formats++; if (f === "@") state.formats.push([row, col, row + (nr || 1) - 1, col + (nc || 1) - 1]); return this; },
         setDataValidation(rule) { state.setupCalls.validations++; state.validationRules.push(rule); return this; }
       };
     },
-    appendRow(arr) { state.values.push(arr.slice()); }
+    appendRow(arr) { const n = state.values.length + 1; state.values.push(arr.map((v, k) => parse(v, n, k + 1))); }
   };
 
   const ctx = {
