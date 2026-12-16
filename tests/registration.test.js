@@ -169,9 +169,11 @@ test("register: switched off on the server with ENABLE_REGISTRATION=false", () =
   assert.deepEqual(reg(g).body, { ok: false, error: "closed" });
 });
 
-test("register: rate limited per email per hour", () => {
+test("register: rate limited per email per hour (r2: counted per real row write, so the earlier attempts here were pending_exists)", () => {
   const g = fresh();
-  for (let i = 0; i < 5; i++) reg(g);
+  g.ctx.CONFIG.REGISTER_MAX_PER_EMAIL_PER_HOUR = 1;
+  assert.equal(reg(g).body.ok, true);
+  g.state.now += 16 * 60 * 1000;   // abandoned: a second write is possible, but not within the budget
   assert.deepEqual(reg(g).body, { ok: false, error: "rate_limited" });
 });
 
@@ -329,7 +331,7 @@ test("onSheetEdit: marking a UPI row Verified emails the person and counts the s
   assert.equal(g.call({ action: "count" }).body.count, 0);
   const statusCol = g.ctx.COLUMNS.indexOf("Status") + 1;
   g.state.values[1][statusCol - 1] = "Verified";
-  g.ctx.onSheetEdit({ value: "Verified", range: { getSheet: () => ({ getName: () => "Registrations" }), getColumn: () => statusCol, getRow: () => 2 } });
+  g.ctx.onSheetEdit({ value: "Verified", range: { getSheet: () => ({ getName: () => "Registrations" }), getColumn: () => statusCol, getRow: () => 2, getNumRows: () => 1, getNumColumns: () => 1 } });
   assert.equal(g.state.mails.length, 1);
   assert.equal(g.call({ action: "count" }).body.count, 1);
 });
@@ -339,7 +341,7 @@ test("onSheetEdit: marking a UPI row Verified emails the person and counts the s
 test("lookup: a registered person can check their status with email + last 4 digits", () => {
   const g = fresh();
   reg(g);
-  assert.deepEqual(g.call({ action: "verify", email: "asha@college.edu", last4: "3210" }).body,
+  assert.deepEqual(g.post({ action: "verify", email: "asha@college.edu", last4: "3210" }).body,
     { ok: true, registered: true, firstName: "Asha", status: "Pending payment" });
 });
 

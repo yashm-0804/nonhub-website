@@ -434,8 +434,8 @@ test("F5 utr: a sort between the read and the write cannot attach a UTR to someo
 test("F5 withLock_: flushes pending writes BEFORE releasing the lock", () => {
   const { g } = setup();
   reg(g);
-  const ev = g.state.events.slice(g.state.events.lastIndexOf("acquire"));
-  assert.deepEqual(ev, ["acquire", "flush", "release"]);
+  const e = g.state.events, f = e.lastIndexOf("flush");     // (the per-mailbox counter takes its own short lock afterwards)
+  assert.deepEqual(e.slice(f - 1, f + 2), ["acquire", "flush", "release"]);
   assert.ok(g.state.flushes >= 1);
 });
 
