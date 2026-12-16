@@ -131,17 +131,23 @@ test("register: a confirmed email cannot register twice", () => {
   assert.equal(g.state.values.length, 2);
 });
 
-// F2 (round 2): the row is only reusable without its token once it has been idle for CONFIG.PENDING_REUSE_MINUTES
-// (the old test re-registered instantly, which is exactly the overwrite hole). More F2 cases: tests/hardening-r2.test.js.
-test("register: an abandoned earlier attempt is reused, not duplicated, and its old token stops working", () => {
+// R4 (SEC-R3-1): replaces the F2 "abandoned row is reused" test. A caller without the token never reuses or rewrites a row, however
+// idle it is: they get their own new row (flagged for the owner). The owner's token edits in place and rotates. More: tests/hardening-r4.test.js.
+test("register: a second registration for the same email without the token makes a separate flagged row; with the token it edits in place", () => {
   const g = fresh();
   const first = reg(g).body;
   g.state.now += (g.ctx.CONFIG.PENDING_REUSE_MINUTES + 1) * 60 * 1000;
   const second = reg(g, { college: "IIT Bombay" }).body;
-  assert.equal(second.registrationId, first.registrationId);
-  assert.equal(g.state.values.length, 2, "still one row");
-  assert.equal(row(g, 0)["College"], "IIT Bombay");
-  assert.equal(g.post({ action: "utr", registrationId: first.registrationId, token: first.token, utr: "412345678901" }).body.error, "not_found");
+  assert.notEqual(second.registrationId, first.registrationId);
+  assert.equal(g.state.values.length, 3, "two rows");
+  assert.equal(row(g, 0)["College"], "COEP Technological University", "the first row is untouched");
+  assert.equal(row(g, 1)["Notes"], "Same email as " + first.registrationId + " — check before verifying");
+  assert.equal(g.post({ action: "utr", registrationId: first.registrationId, token: first.token, utr: "412345678901" }).body.ok, true, "the first token still works");
+  const edited = reg(g, { token: second.token, college: "NIT Trichy" }).body;
+  assert.equal(edited.registrationId, second.registrationId);
+  assert.equal(g.state.values.length, 3, "edited in place");
+  assert.equal(row(g, 1)["College"], "NIT Trichy");
+  assert.equal(g.post({ action: "utr", registrationId: second.registrationId, token: second.token, utr: "412345678902" }).body.error, "not_found", "old token stops working");
 });
 
 test("register: no seat limit by default (online), so registrations are never refused as full", () => {
@@ -169,11 +175,11 @@ test("register: switched off on the server with ENABLE_REGISTRATION=false", () =
   assert.deepEqual(reg(g).body, { ok: false, error: "closed" });
 });
 
-test("register: rate limited per email per hour (r2: counted per real row write, so the earlier attempts here were pending_exists)", () => {
+test("register: rate limited per email per hour (counted per real row write)", () => {
   const g = fresh();
   g.ctx.CONFIG.REGISTER_MAX_PER_EMAIL_PER_HOUR = 1;
   assert.equal(reg(g).body.ok, true);
-  g.state.now += 16 * 60 * 1000;   // abandoned: a second write is possible, but not within the budget
+  g.state.now += 16 * 60 * 1000;   // a second write is possible (a new flagged row), but not within the budget
   assert.deepEqual(reg(g).body, { ok: false, error: "rate_limited" });
 });
 
@@ -198,6 +204,10 @@ function withRazorpay() {
     if (/\/v1\/orders$/.test(url) && o.method === "post") {
       const p = JSON.parse(o.payload);
       return { code: 200, body: { id: "order_TEST1234567", amount: p.amount, currency: p.currency, receipt: p.receipt } };
+    }
+    // R4: confirm asks Razorpay whether the signed payment is really captured; here it always is (tests that need otherwise override this).
+    if (/\/v1\/orders\/order_TEST1234567\/payments$/.test(url)) {
+      return { code: 200, body: { items: [{ id: "pay_ABC123456789", status: "captured", order_id: "order_TEST1234567", amount: 49900 }] } };
     }
     return { code: 404, body: {} };
   };

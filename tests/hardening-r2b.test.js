@@ -136,21 +136,35 @@ test("F3 register: the per-email budget is per mailbox: +tag variants cannot mul
   const g = fresh();
   g.ctx.CONFIG.REGISTER_MAX_PER_EMAIL_PER_HOUR = 2;
   assert.equal(reg(g, { email: "m@x.edu" }).body.ok, true);
-  g.state.now += 16 * MIN;                                     // abandoned: the row may be reused (a second write)
+  g.state.now += 16 * MIN;                                     // a second tokenless write (R4: a separate flagged row)
   assert.equal(reg(g, { email: "m+1@x.edu" }).body.ok, true);
   g.state.now += 16 * MIN;
   assert.deepEqual(reg(g, { email: "M+2@x.edu" }).body, { ok: false, error: "rate_limited" });
 });
 
-test("F3 register: probing a victim's email cannot use up the victim's budget (only real writes count)", () => {
+// R4: probes (invalid input, duplicates of a PAID email) still cost the victim nothing. A tokenless request that really writes a
+// row spends the mailbox budget (5 an hour), so a person hammering one address can use it up: the cost is visible (separate flagged
+// rows, the digest) and bounded to one hour at a time; pending_exists, which used to lock the real owner out for good, is gone.
+test("F3 register: probing a victim's email cannot use up the victim's budget (only real writes count); the real person still registers", () => {
   const g = fresh();
   assert.equal(reg(g, { email: "victim@college.edu", name: "Mallory Dee" }).body.ok, true);   // attacker's one write
-  for (let i = 0; i < 10; i++) assert.equal(reg(g, { email: "victim@college.edu" }).body.error, "pending_exists");
   for (let i = 0; i < 10; i++) assert.equal(reg(g, { email: "victim@college.edu", phone: "123" }).body.error, "invalid");
-  g.state.now += 16 * MIN;                                     // the squatted row is abandoned
   const real = reg(g, { email: "victim@college.edu" }).body;
   assert.equal(real.ok, true, "the real person is not locked out");
-  assert.equal(row(g, 0)["Full name"], "Asha Rao");
+  assert.equal(row(g, 0)["Full name"], "Mallory Dee", "the first row is untouched");
+  assert.equal(row(g, 1)["Full name"], "Asha Rao");
+  assert.match(row(g, 1)["Notes"], /^Same email as NH-/);
+});
+
+test("F3 register: sustained tokenless writes to one mailbox are capped at 5 an hour (rate_limited, never pending_exists), then clear", () => {
+  const g = fresh();
+  const out = [];
+  for (let i = 0; i < 7; i++) out.push(reg(g, { email: "victim@college.edu", name: "Person " + String.fromCharCode(65 + i) + "x" }).body);
+  assert.deepEqual(out.map((o) => o.ok), [true, true, true, true, true, false, false]);
+  assert.deepEqual(out[5], { ok: false, error: "rate_limited" });
+  assert.equal(g.state.values.length, 6, "five rows, not seven");
+  g.state.now += 2 * HOUR;
+  assert.equal(reg(g, { email: "victim@college.edu" }).body.ok, true);
 });
 
 test("F3 register: the owner editing their own pending row (with its token) is never throttled per email", () => {
@@ -606,7 +620,7 @@ test("TS-7 non-string credentials and ids are refused cleanly on the authed rout
       assert.notEqual(out.error, "server_error", JSON.stringify(body));
     }
   }
-  assert.equal(reg(g, { token: { toString: 1 } }).body.error, "pending_exists");
+  assert.equal(reg(g, { token: { toString: 1 } }).body.ok, true, "a junk token is the same as none (R4: a separate row, no pending_exists)");
 });
 
 /* ===================== Review findings on part A: CR-1 .. CR-4 ===================== */
@@ -671,13 +685,13 @@ test("CR-2 reconcile: a captured Razorpay payment on a 'Payment submitted' row (
   assert.equal(g.state.mails.length, 1);
 });
 
-test("CR-2 reconcile: a Razorpay capture on a row the owner already Verified by UPI is flagged for refund review, once", () => {
+test("CR-2 reconcile: a Razorpay capture on a row the owner already Verified by UPI is flagged for refund review, once (R4 wording: Second payment pay_x — refund)", () => {
   const { g, rz } = withRz();
   const x = addRow(g, rz, 1, { status: "Verified" });
   rz.capture(x.orderId, "pay_DOUBLEPAY001");
   g.ctx.reconcilePayments();
   assert.equal(row(g, x.idx)["Status"], "Verified");
-  assert.match(row(g, x.idx)["Notes"], /pay_DOUBLEPAY001 needs refund\/review/);
+  assert.equal(row(g, x.idx)["Notes"], "Second payment pay_DOUBLEPAY001 — refund");
   const gets = rz.gets.length;
   g.ctx.reconcilePayments();
   assert.equal(rz.gets.length, gets, "flagged, so no longer polled");
@@ -693,53 +707,32 @@ test("CR-2 reconcile: Verified rows without an order, and Paid rows, are not pol
   assert.equal(rz.gets.length, 0);
 });
 
-test("CR-3 register: keys removed (UPI only): a tokenless person is NOT locked out for ever once the abandon window has passed", () => {
-  const { g } = withRz();
-  const r = reg(g).body;
-  g.post({ action: "order", registrationId: r.registrationId, token: r.token });
-  const orderId = row(g, 0)["Razorpay order ID"];
-  g.state.props = {};
-  g.state.now += 10 * 24 * HOUR; g.state.cache.clear();
-  const again = reg(g, { college: "New College" }).body;
-  assert.equal(row(g, 0)["College"], "New College");
-  assert.equal(row(g, 0)["Razorpay order ID"], orderId, "the order ID is kept");
-  assert.match(row(g, 0)["Notes"], /could not be checked/);
-  assert.equal(again.ok, true);
-});
-
-test("CR-3 register: keys removed but the row is recent: still protected (pending_exists)", () => {
-  const { g } = withRz();
-  const r = reg(g).body;
-  g.post({ action: "order", registrationId: r.registrationId, token: r.token });
-  g.state.props = {};
-  g.state.now += 5 * MIN;
-  assert.equal(reg(g, { college: "Evil U" }).body.error, "pending_exists");
-});
-
-test("CR-3 register: the stored order is unknown to Razorpay (test -> live key swap): reusable after the window, order ID kept", () => {
-  const { g, rz } = withRz();
-  const r = reg(g).body;
-  const o = g.post({ action: "order", registrationId: r.registrationId, token: r.token }).body;
-  rz.orders.clear();                         // Razorpay answers 404 for it now
-  g.state.now += 30 * MIN;
-  const x = reg(g, { college: "New College" }).body;
-  assert.equal(x.ok, true);
-  assert.equal(row(g, 0)["College"], "New College");
-  assert.equal(row(g, 0)["Razorpay order ID"], o.orderId);
-  assert.match(row(g, 0)["Notes"], /could not be checked/);
-});
-
-test("CR-3 register: a TEMPORARY Razorpay failure (HTTP 500, timeout) still fails closed", () => {
-  const { g, rz } = withRz();
-  const r = reg(g).body;
-  const o = g.post({ action: "order", registrationId: r.registrationId, token: r.token }).body;
-  rz.failGet.add(o.orderId);
-  g.state.now += 30 * MIN;
-  assert.equal(reg(g, { college: "Evil U" }).body.error, "pending_exists");
-  rz.failGet.clear(); rz.throwOn.add(o.orderId);
-  assert.equal(reg(g, { college: "Evil U" }).body.error, "pending_exists");
-  assert.equal(row(g, 0)["College"], "COEP Technological University");
-});
+// R4: the abandoned-row takeover (and its Razorpay check) is gone, so none of these states matters to register any more:
+// the tokenless caller always gets a new flagged row, the old row is never touched, and register makes no Razorpay call.
+for (const [label, prep] of [
+  ["keys removed (UPI only), idle 10 days", (g) => { g.state.props = {}; g.state.now += 10 * 24 * HOUR; g.state.cache.clear(); }],
+  ["keys removed, row recent", (g) => { g.state.props = {}; g.state.now += 5 * MIN; }],
+  ["stored order unknown to Razorpay (test -> live key swap), idle 30 min", (g, rz) => { rz.orders.clear(); g.state.now += 30 * MIN; }],
+  ["Razorpay answering HTTP 500 for the stored order, idle 30 min", (g, rz, o) => { rz.failGet.add(o.orderId); g.state.now += 30 * MIN; }],
+  ["Razorpay timing out for the stored order, idle 30 min", (g, rz, o) => { rz.throwOn.add(o.orderId); g.state.now += 30 * MIN; }]
+]) {
+  test("CR-3 register: " + label + ": a tokenless caller gets a new flagged row; the old row and its order ID are untouched", () => {
+    const { g, rz } = withRz();
+    const r = reg(g).body;
+    const o = g.post({ action: "order", registrationId: r.registrationId, token: r.token }).body;
+    prep(g, rz, o);
+    const before = JSON.stringify(g.state.values.slice(0, 2));
+    const getsBefore = rz.gets.length;
+    const x = reg(g, { college: "New College" }).body;
+    assert.equal(x.ok, true);
+    assert.notEqual(x.registrationId, r.registrationId);
+    assert.equal(JSON.stringify(g.state.values.slice(0, 2)), before);
+    assert.equal(rz.gets.length, getsBefore, "no Razorpay call from register");
+    assert.equal(row(g, 1)["College"], "New College");
+    assert.equal(row(g, 1)["Razorpay order ID"], "");
+    assert.equal(row(g, 1)["Notes"], "Same email as " + r.registrationId + " — check before verifying");
+  });
+}
 
 test("CR-3 order: with the token, an order Razorpay does not know under the current keys is replaced by a fresh one (old ID noted)", () => {
   const { g, rz } = withRz();

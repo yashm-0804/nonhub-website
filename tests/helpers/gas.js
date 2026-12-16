@@ -26,6 +26,8 @@ function loadGas(opts) {
     mailQuota: opts.mailQuota == null ? 100 : opts.mailQuota,   // MailApp.getRemainingDailyQuota()
     mailFail: false,         // true = sendEmail throws (service error)
     backups: [],             // names of sheets made by copyTo (setupSheet's pre-migration backup)
+    tabs: [],                // extra tabs in the spreadsheet (copyTo results): { name, values, hidden }
+    owner: opts.owner == null ? "owner@example.com" : opts.owner,   // Session.getEffectiveUser().getEmail()
     setupCalls: { formats: 0, validations: 0, frozen: 0 },
     validationRules: [],
     formats: [],             // plain-text ('@') rectangles set through setNumberFormat: [r1, c1, r2, c2]
@@ -48,8 +50,19 @@ function loadGas(opts) {
     getLastRow() { return state.values.length; },
     setFrozenRows() { state.setupCalls.frozen++; },
     copyTo() {
+      // A copy is a real extra tab: it shows up in getSheets(), can be hidden and deleted (dailyBackup relies on that).
       const copy = state.values.map((r) => r.slice());
-      const made = { copy, setName(n) { state.backups.push({ name: n, values: copy }); return made; } };
+      const tab = { name: "Copy of Registrations", values: copy, hidden: false };
+      const made = {
+        copy,
+        setName(n) { tab.name = n; state.backups.push({ name: n, values: copy }); return made; },
+        getName() { return tab.name; },
+        hideSheet() { tab.hidden = true; return made; },
+        isSheetHidden() { return tab.hidden; },
+        getLastRow() { return copy.length; },
+        _tab: tab
+      };
+      state.tabs.push(tab);
       return made;
     },
     getDataRange() {
@@ -109,7 +122,20 @@ function loadGas(opts) {
       },
       flush() { state.flushes++; state.events.push("flush"); },
       getActiveSpreadsheet() {
-        return { getSheets() { return [sheet]; }, getSheetByName() { return sheet; }, insertSheet() { return sheet; } };
+        const wrap = (tab) => {
+          const w = { getName() { return tab.name; }, isSheetHidden() { return tab.hidden; }, getLastRow() { return tab.values.length; }, _tab: tab };
+          return w;
+        };
+        return {
+          getSheets() { return [sheet].concat(state.tabs.map(wrap)); },
+          getSheetByName(n) { const t = state.tabs.find((x) => x.name === n); return t ? wrap(t) : sheet; },
+          insertSheet() { return sheet; },
+          deleteSheet(s) {
+            const k = state.tabs.indexOf(s && s._tab);
+            if (k < 0) throw new Error("Cannot delete this sheet");   // the main tab (or a stranger) is never deletable here
+            state.tabs.splice(k, 1);
+          }
+        };
       }
     },
     CacheService: {
@@ -154,6 +180,7 @@ function loadGas(opts) {
         state.mails.push(m);
       }
     },
+    Session: { getEffectiveUser() { return { getEmail() { return state.owner; } }; } },
     ContentService: {
       MimeType: { JSON: "JSON" },
       createTextOutput(s) {

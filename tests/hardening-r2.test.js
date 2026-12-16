@@ -94,16 +94,22 @@ test("F1 order: a stored order that does not belong to this registration is neve
   assert.equal(rz.creates, 1);
 });
 
+// R4: the owner edits with the token. Someone without it no longer reuses the row (SEC-R3-1): they get a new row of their own.
 test("F1 re-register: registering again NEVER clears the Razorpay order ID (BE-1 scenario)", () => {
   const { g, rz } = setup();
   const r = reg(g).body;
   const a = order(g, r).body;
-  g.state.now += 20 * MIN;                            // abandoned, order unpaid
-  const r2 = reg(g, { college: "IIT Bombay" }).body;
+  g.state.now += 20 * MIN;                            // order unpaid
+  const r2 = reg(g, { token: r.token, college: "IIT Bombay" }).body;
   assert.equal(r2.ok, true);
   assert.equal(row(g, 0)["Razorpay order ID"], a.orderId, "order ID kept");
   assert.equal(order(g, r2).body.orderId, a.orderId);
   assert.equal(rz.creates, 1);
+  const r3 = reg(g, { college: "Other U" }).body;     // no token: a separate row, the first is untouched
+  assert.notEqual(r3.registrationId, r.registrationId);
+  assert.equal(row(g, 0)["Razorpay order ID"], a.orderId);
+  assert.equal(row(g, 0)["College"], "IIT Bombay");
+  assert.equal(row(g, 1)["Razorpay order ID"], "");
 });
 
 test("F1 confirm: payment on the first (only) order is recorded even after a re-register, using the stored order", () => {
@@ -111,7 +117,7 @@ test("F1 confirm: payment on the first (only) order is recorded even after a re-
   const r = reg(g).body;
   const a = order(g, r).body;
   g.state.now += 20 * MIN;
-  const r2 = reg(g).body;                             // new token, same order
+  const r2 = reg(g, { token: r.token }).body;         // new token, same order
   rz.capture(a.orderId, "pay_ABC123456789");
   const c = confirm(g, r2, a.orderId, "pay_ABC123456789").body;
   assert.deepEqual(c, { ok: true, status: "Paid", registrationId: r.registrationId });
@@ -119,12 +125,13 @@ test("F1 confirm: payment on the first (only) order is recorded even after a re-
 });
 
 test("F1 confirm: a valid HMAC for an order that is not the stored one is rejected (and none stored = rejected)", () => {
-  const { g } = setup();
+  const { g, rz } = setup();
   const r = reg(g).body;
   assert.equal(confirm(g, r, "order_NOTSTORED123", "pay_ABC123456789").body.error, "not_verified", "no order stored yet");
   const a = order(g, r).body;
   assert.equal(confirm(g, r, "order_OTHER1234567", "pay_ABC123456789").body.error, "not_verified");
   assert.equal(row(g, 0)["Status"], "Pending payment");
+  rz.capture(a.orderId, "pay_ABC123456789");           // R4: confirm also asks Razorpay and needs the payment to be captured
   assert.equal(confirm(g, r, a.orderId, "pay_ABC123456789").body.ok, true);
 });
 
@@ -162,94 +169,80 @@ test("F2 register: with the matching token, details update in place, the order I
   assert.equal(rz.creates, 1);
 });
 
-test("F2 register: someone who only knows the email cannot overwrite a recent pending row", () => {
+// R4 (SEC-R3-1): nobody proves they own an e-mail address, so a caller without the row's token never changes, takes over or is
+// blocked by someone else's row. They get a NEW row, flagged "Same email as NH-xxxxxx" for the owner. pending_exists is no longer sent.
+test("F2 register: someone who only knows the email cannot overwrite a recent pending row: they get a separate flagged row", () => {
   const { g } = setup();
   const r = reg(g).body;
   g.state.now += 2 * MIN;
-  const before = JSON.stringify(g.state.values);
+  const before = JSON.stringify(g.state.values.slice(0, 2));
   const x = reg(g, { name: "Mallory Evil", college: "Attacker U", phone: "9000000000" }).body;
-  assert.deepEqual(x, { ok: false, error: "pending_exists" });
-  assert.equal(JSON.stringify(g.state.values), before, "nothing changed");
+  assert.equal(x.ok, true);
+  assert.notEqual(x.registrationId, r.registrationId);
+  assert.equal(JSON.stringify(g.state.values.slice(0, 2)), before, "the first row is byte-identical");
+  assert.equal(g.state.values.length, 3);
+  assert.equal(row(g, 1)["Notes"], "Same email as " + r.registrationId + " — check before verifying");
+  assert.equal(row(g, 1)["Status"], "Pending payment");
   assert.equal(g.post({ action: "utr", registrationId: r.registrationId, token: r.token, utr: "412345678901" }).body.ok, true, "owner's token still works");
+  assert.equal(g.post({ action: "utr", registrationId: r.registrationId, token: x.token, utr: "412345678902" }).body.error, "not_found", "the other token opens nothing here");
 });
 
 test("F2 register: a wrong (well-formed) token is the same as no token", () => {
   const { g } = setup();
-  reg(g);
-  assert.equal(reg(g, { token: "f".repeat(64), college: "Evil U" }).body.error, "pending_exists");
+  const r = reg(g).body;
+  const x = reg(g, { token: "f".repeat(64), college: "Evil U" }).body;
+  assert.equal(x.ok, true);
+  assert.notEqual(x.registrationId, r.registrationId);
   assert.equal(row(g, 0)["College"], "COEP Technological University");
+  assert.match(row(g, 1)["Notes"], /^Same email as NH-/);
 });
 
 test("F2 register: a malformed token field is ignored, not an error", () => {
   const { g } = setup();
   reg(g);
-  assert.equal(reg(g, { token: "not-a-token" }).body.error, "pending_exists");
+  const x = reg(g, { token: "not-a-token" }).body;
+  assert.equal(x.ok, true);
+  assert.equal(g.state.values.length, 3);
 });
 
-test("F2 register: an abandoned row (older than PENDING_REUSE_MINUTES) with no order is reused, as before", () => {
+test("F2 register: an old row is never reused or rewritten, however long it has been idle (R3 abandoned-row takeover is gone)", () => {
   const { g } = setup();
   const r = reg(g).body;
-  assert.equal(g.ctx.CONFIG.PENDING_REUSE_MINUTES, 15);
   g.state.now += 16 * MIN;
+  const before = JSON.stringify(g.state.values.slice(0, 2));
   const r2 = reg(g, { college: "IIT Bombay" }).body;
   assert.equal(r2.ok, true);
-  assert.equal(r2.registrationId, r.registrationId);
-  assert.equal(g.state.values.length, 2);
-  assert.equal(row(g, 0)["College"], "IIT Bombay");
-  assert.equal(row(g, 0)["Created at"], IST(g.state.now));
-  assert.equal(g.post({ action: "utr", registrationId: r.registrationId, token: r.token, utr: "412345678901" }).body.error, "not_found");
+  assert.notEqual(r2.registrationId, r.registrationId);
+  assert.equal(JSON.stringify(g.state.values.slice(0, 2)), before);
+  assert.equal(g.post({ action: "utr", registrationId: r.registrationId, token: r.token, utr: "412345678901" }).body.ok, true, "the first token still works");
+  assert.equal(g.ctx.reusable_, undefined, "the takeover helper is gone");
 });
 
-test("F2 register: an abandoned row is NOT reusable at 14 minutes", () => {
-  const { g } = setup();
-  reg(g);
-  g.state.now += 14 * MIN;
-  assert.equal(reg(g).body.error, "pending_exists");
-});
-
-test("F2 register: an abandoned row whose order is unpaid is reused and keeps its order", () => {
-  const { g, rz } = setup();
-  const r = reg(g).body;
-  const a = order(g, r).body;
-  rz.attempt(a.orderId);
-  g.state.now += 30 * MIN;
-  const r2 = reg(g, { college: "IIT Bombay" }).body;
-  assert.equal(r2.ok, true);
-  assert.equal(row(g, 0)["Razorpay order ID"], a.orderId);
-  assert.equal(rz.gets.filter((p) => /payments$/.test(p)).length, 1, "exactly one Razorpay check");
-});
-
-test("F2 register: an abandoned row whose order was PAID is marked Paid and the caller is told already_registered", () => {
+test("F2 register: an old row whose order was PAID stays untouched and unpolled by register (no Razorpay call on this path)", () => {
   const { g, rz } = setup();
   const r = reg(g).body;
   const a = order(g, r).body;
   rz.capture(a.orderId, "pay_PAIDLATE1234");
   g.state.now += 30 * MIN;
+  const getsBefore = rz.gets.length;
   const x = reg(g, { name: "Mallory Evil" }).body;
-  assert.deepEqual(x, { ok: false, error: "already_registered" });
-  assert.equal(row(g, 0)["Status"], "Paid");
+  assert.equal(x.ok, true, "a new flagged row; reconcile (or the payer's confirm) marks the paid one");
+  assert.equal(rz.gets.length, getsBefore, "register makes no Razorpay call");
+  assert.equal(row(g, 0)["Status"], "Pending payment");
   assert.equal(row(g, 0)["Full name"], "Asha Rao", "details untouched");
+  g.ctx.reconcilePayments();
+  assert.equal(row(g, 0)["Status"], "Paid");
   assert.equal(row(g, 0)["Razorpay payment ID"], "pay_PAIDLATE1234");
   assert.equal(g.state.mails.length, 1);
+  assert.equal(reg(g, { name: "Third Try", email: "ASHA@college.edu" }).body.error, "already_registered", "once paid, the email is taken");
 });
 
-test("F2 register: if Razorpay cannot confirm the order is unpaid, the row is not reused (fail closed)", () => {
-  const { g, rz } = setup();
-  const r = reg(g).body;
-  const a = order(g, r).body;
-  rz.failGet.add(a.orderId);
-  g.state.now += 30 * MIN;
-  assert.equal(reg(g, { college: "Evil U" }).body.error, "pending_exists");
-  assert.equal(row(g, 0)["College"], "COEP Technological University");
-});
-
-test("F2 register: order activity keeps the row 'recent', so a payer's details cannot be taken mid-payment", () => {
+test("F2 register: order activity still keeps 'Created at' fresh for reconcile's age window", () => {
   const { g } = setup();
   const r = reg(g).body;
   g.state.now += 14 * MIN;
   order(g, r);                                        // payer opens checkout 14 min in
-  g.state.now += 14 * MIN;                            // 28 min after registering, 14 after the order call
-  assert.equal(reg(g, { college: "Evil U" }).body.error, "pending_exists");
+  assert.equal(row(g, 0)["Created at"], IST(g.state.now));
 });
 
 test("F2 register: a confirmed email is still refused as already_registered (unchanged)", () => {
