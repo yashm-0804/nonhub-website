@@ -15,11 +15,19 @@
       location: EV.city || "Online"
     });
     cal.href = "https://calendar.google.com/calendar/render?" + p.toString();
-  } else { cal.hidden = true; }
+  }
 
   // WhatsApp share
   var msg = "I just registered for NON HUB by Nexus of Nerds, a mentorship programme where college students learn from founders and industry Masters. Join me: " + home;
   document.getElementById("shareBtn").href = "https://wa.me/?text=" + encodeURIComponent(msg);
+
+  // Calendar and share buttons ship hidden: a calendar add implies a confirmed place, so they only appear
+  // for the "paid" arrival or after a lookup that reports a verified payment.
+  function showActions() {
+    if (cal && EV.startISO) cal.hidden = false;
+    var sb = document.getElementById("shareBtn");
+    if (sb) sb.hidden = false;
+  }
 
   // Arriving from the registration form: show the registration ID and what happens next.
   // Only the ID and a status word come through the URL, never personal details. Anyone can type
@@ -49,6 +57,7 @@
     setText("confirmPill", "Payment received");
     setText("confirmLead", "Your confirmation email, with your registration ID, is your proof of a place. The joining link and the WhatsApp group follow before the event. No email? Check your status below.");
     setText("nextOne", "Keep your confirmation email: it is your proof of a place.");
+    showActions();
   } else if (known) {
     setTitle("Registration received.", "We're checking your payment.");
     setText("confirmPill", "Payment submitted");
@@ -101,13 +110,24 @@
     });
   }
 
+  function setInvalid(field, on) {
+    if (on) { field.setAttribute("aria-invalid", "true"); field.setAttribute("aria-describedby", "lookupResult"); }
+    else if (field.removeAttribute) { field.removeAttribute("aria-invalid"); field.removeAttribute("aria-describedby"); }
+  }
+  function invalid(field, msg) {
+    out.classList.add("err"); out.textContent = msg;
+    setInvalid(field, true);
+    field.focus();
+  }
+
   form.addEventListener("submit", function (e) {
     e.preventDefault();
     var email = input.value.trim();
     var last4 = last4In.value.trim();
     out.className = "lookup__result";
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { out.classList.add("err"); out.textContent = "Please enter a valid email address."; return; }
-    if (!/^[0-9]{4}$/.test(last4)) { out.classList.add("err"); out.textContent = "Please enter the last 4 digits of your phone number."; return; }
+    setInvalid(input, false); setInvalid(last4In, false);
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { invalid(input, "Please enter a valid email address."); return; }
+    if (!/^[0-9]{4}$/.test(last4)) { invalid(last4In, "Please enter the last 4 digits of your phone number."); return; }
     btn.disabled = true; btn.textContent = "Checking…"; out.textContent = "";
     postJson({ action: "verify", email: email, last4: last4 }).then(function (d) {
       if (d && d.error === "rate_limited") {
@@ -121,13 +141,14 @@
         if (d.status) {
           out.classList.add(statusTone(d.status));
           out.textContent = who + "ou're registered. Payment status: " + d.status + ".";
+          if (statusTone(d.status) === "ok") showActions();
         } else {
           out.classList.add("ok");
           out.textContent = who + "ou're registered for NON HUB. ✓";
         }
       } else {
         out.classList.add("warn");
-        out.textContent = "We couldn't find a registration with that email and phone number. New entries can take a minute to appear — try again shortly, or check you used the same details as in the form.";
+        out.textContent = "We couldn't find a registration for those details. Check they match the ones you used on the form, then try again.";
       }
     }).catch(function () {
       out.classList.add("err");

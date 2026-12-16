@@ -31,6 +31,7 @@ function fakeEl(id, opts) {
     set innerHTML(v) { throw new Error("innerHTML must not be used on #" + id); },
     addEventListener(type, fn) { (listeners[type] = listeners[type] || []).push(fn); },
     setAttribute(k, v) { el.attrs = el.attrs || {}; el.attrs[k] = String(v); },
+    removeAttribute(k) { if (el.attrs) delete el.attrs[k]; },
     focus() { el.focused = true; },
     appendChild(c) { el.kids = el.kids || []; el.kids.push(c); return c; },
     querySelector(sel) { return el.children[sel] || null; },
@@ -42,7 +43,9 @@ function fakeEl(id, opts) {
 function loadRegistered(opts) {
   opts = opts || {};
   const els = {};
-  ["calBtn", "shareBtn", "lookupEmail", "lookupLast4", "lookupResult", "confirmPill", "confirmLead", "nextOne", "rid", "ridBox"].forEach((id) => { els[id] = fakeEl(id); });
+  ["lookupEmail", "lookupLast4", "lookupResult", "confirmPill", "confirmLead", "nextOne", "rid", "ridBox"].forEach((id) => { els[id] = fakeEl(id); });
+  els.calBtn = fakeEl("calBtn", { hidden: true });
+  els.shareBtn = fakeEl("shareBtn", { hidden: true });
   els.lookup = fakeEl("lookup", { hidden: true, classes: ["lookup"] });
   els.lookupForm = fakeEl("lookupForm");
   els.button = fakeEl("button");
@@ -179,4 +182,4 @@ function loadRegister(opts) {
   };
 }
 
-module.exports = { loadRegistered, loadRegister };
+module.exports = { loadRegistered, loadRegister, fakeEl };

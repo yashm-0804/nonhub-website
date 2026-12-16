@@ -28,10 +28,10 @@
   <script src="assets/js/config.js"></script>
 </head>
 <body>
+  <a class="skip-link" href="#main">Skip to content</a>
   <!-- ============ TOP BAR: menu · logo · date and fee ============ -->
   <header class="nav" id="nav">
     <div class="nav__bar container">
-      <a class="skip-link" href="#about">Skip to content</a>
       <div class="nav__left">
         <button class="nav__toggle" id="navToggle" type="button" aria-label="Open menu" aria-expanded="false" aria-controls="navLinks">
           <span></span><span></span>
@@ -61,7 +61,7 @@
     </nav>
   </header>
 
-  <main id="main">
+  <main id="main" tabindex="-1">
     <!-- ============ FIRST SCREEN ============ -->
     <section class="hero" id="top" data-enter aria-labelledby="hero-h">
       <div class="container hero__stage">
@@ -97,7 +97,7 @@
           </div>
 
           <div class="counter" aria-live="polite">
-            <p class="counter__row"><span class="live-dot" aria-hidden="true"></span><b class="counter__num" data-counter>0</b> students registered so far</p>
+            <p class="counter__row" data-hide-zero hidden><span class="live-dot" aria-hidden="true"></span><b class="counter__num" data-counter>0</b> students registered so far</p>
           </div>
         </div>
       </div>
@@ -276,7 +276,7 @@
         <li><b>03</b><span>Get your registration ID on screen and by email.</span></li>
       </ol>
       <a class="btn btn--lime" data-register href="register.html">Register now <span class="btn__arrow" aria-hidden="true">→</span></a>
-      <p class="closing__meta"><b data-counter>0</b> students registered so far</p>
+      <p class="closing__meta" data-hide-zero hidden><b data-counter>0</b> students registered so far</p>
       <p class="closing__cd" data-countdown><span data-cd-label>Starts in</span> <span class="cd-n"><b data-cd="d">00</b> days <b data-cd="h">00</b> hours <b data-cd="m">00</b> minutes</span></p>
     </div>
 

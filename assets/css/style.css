@@ -55,7 +55,8 @@ p { margin: 0; text-wrap: pretty; }
 :focus-visible { outline: 2px solid var(--lime); outline-offset: 4px; border-radius: 4px; }
 .panel :focus-visible { outline-color: var(--ink); }
 .skip-link { position: absolute; left: 0; top: -80px; z-index: 70; background: var(--lime); color: var(--ink); font-weight: 600; padding: .7em 1.1em; border-radius: 999px; text-decoration: none; }
-.skip-link:focus { top: 12px; }
+.skip-link:focus { top: 12px; left: 12px; outline: 2px solid var(--text); outline-offset: 2px; }
+main:focus { outline: none; }
 
 /* one soft light from the top */
 body::before {
