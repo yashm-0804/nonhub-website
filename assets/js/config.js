@@ -18,7 +18,7 @@ window.NON_HUB = {
   },
 
   // Shown under "Terms and refund policy" on the form. Write your real policy here.
-  terms: "Your place is confirmed once your payment is verified. Read the full Terms (terms.html) and Refund and cancellation policy (refund.html) before you pay.", // PLACEHOLDER: short summary; the full text is in terms.html and refund.html
+  terms: "Your place is confirmed once your payment is verified. The fee covers all live sessions and a certificate.", // PLACEHOLDER: short summary; full terms/refund pages are drafted on branch tech/r2-legal (not published yet)
 
   // Soft sound effects when hovering, clicking and scrolling.
   // Visitors can mute them with the speaker button (remembered). Set to false to remove them entirely.

@@ -8,7 +8,7 @@ const path = require("node:path");
 
 const ROOT = path.join(__dirname, "..");
 const read = (f) => fs.readFileSync(path.join(ROOT, f), "utf8");
-const PAGES = ["index.html", "registered.html", "register.html", "404.html", "privacy.html", "terms.html", "refund.html", "contact.html"];
+const PAGES = ["index.html", "registered.html", "register.html", "404.html"];
 const SCRIPTS = ["assets/js/config.js", "assets/js/main.js", "assets/js/ui-sound.js", "assets/js/registered.js", "assets/js/register.js", "assets/js/enter.js", "assets/js/qr.js"];
 
 // Minimal parser for the netlify.toml subset used here: [[headers]] and [[redirects]] tables.

@@ -69,8 +69,13 @@ test("client name and email rules match the server on the tricky cases", () => {
   assert.ok(email.test("asha@college.edu"));
 });
 
-test("the terms checkbox links to the terms and refund pages", () => {
-  assert.match(html, /name="terms"[\s\S]*?<a href="terms\.html">[\s\S]*?<a href="refund\.html">/);
+// The legal pages are held back until the organisers' details are final (2026-12-16), so nothing may
+// link to them yet. When they ship, restore the links and the test from branch tech/r2-legal.
+test("no page links to the held-back legal pages", () => {
+  const fs = require("node:fs");
+  for (const p of ["index.html", "register.html", "registered.html", "404.html"]) {
+    assert.doesNotMatch(fs.readFileSync(require("node:path").join(__dirname, "..", p), "utf8"), /(privacy|terms|refund|contact)\.html/, p);
+  }
 });
 
 test("the honeypot is hidden from people and screen readers and skipped by Tab", () => {
