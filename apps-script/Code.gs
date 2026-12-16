@@ -15,14 +15,17 @@
  *   POST {action:"verify", email, last4}          → { ok, registered, firstName, status }   (never a GET: personal data stays out of URLs)
  *   POST {action:"register", …form fields, token?} → { ok, registrationId, token, amount, razorpay, upi }
  *        token (optional, 64 hex): the one returned by an earlier register; lets the owner of a "Pending payment"
- *        row edit it. Without it, an existing pending row is only reusable once abandoned; otherwise
- *        → { ok:false, error:'pending_exists' }.
+ *        row edit it in place. Without it, an email that already has an UNPAID row (Pending payment / Payment submitted)
+ *        gets a NEW, separate row flagged in Notes ("Same email as NH-xxxxxx — check before verifying"); the existing row
+ *        is never touched. Only a Paid / Verified row answers { ok:false, error:'already_registered' }.
+ *        (error 'pending_exists' is no longer sent; the browser still understands it.)
  *   POST {action:"order",   registrationId, token}→ { ok, orderId, amount, currency, keyId }
  *   POST {action:"confirm", registrationId, token, orderId, paymentId, signature} → { ok, status }
  *   POST {action:"utr",     registrationId, token, utr} → { ok, status }
  *
  * Triggers (Triggers → Add): reconcilePayments (time-driven, every 15 min), sendPendingEmails (time-driven, hourly),
- * onSheetEdit (From spreadsheet, On edit). After pasting a new Code.gs, run setupSheet() BEFORE deploying a new version.
+ * onSheetEdit (From spreadsheet, On edit), dailyBackup (time-driven, day timer, 02:00-03:00), dailyDigest (time-driven,
+ * day timer, 08:00-09:00). After pasting a new Code.gs, run setupSheet() BEFORE deploying a new version.
  *
  * POST bodies are JSON sent as text/plain (a "simple" request, so browsers need no CORS preflight).
  */
@@ -55,16 +58,18 @@ var CONFIG = {
   AUTH_FAIL_MAX_PER_MINUTE: 60,   // fallback only, when the known-ID set is too big for the cache: failed credential checks a minute, all callers
   ORDER_CREATE_MAX_PER_HOUR: 300, // Razorpay orders created an hour, all callers (300 x 24 = 7,200 of the 20,000 daily UrlFetch calls)
   PAY_MAX_PER_REG_PER_HOUR: 20,
-  PENDING_REUSE_MINUTES: 15,      // a 'Pending payment' row idle this long may be re-registered by someone without its token
+  PENDING_REUSE_MINUTES: 15,      // 'Created at' doubles as "last activity": order_ refreshes it at most once per half of this, so a live checkout stays inside reconcile's age window
   RECONCILE_MAX_AGE_HOURS: 48,    // reconcilePayments only polls orders younger than this
+  RECONCILE_VERIFIED_MAX_AGE_DAYS: 30, // ...except Verified (paid by UPI) rows that hold an order: a late Razorpay payment on one is a double payment, so they are watched longer
   RECONCILE_MAX_PER_RUN: 40,      // ...and makes at most this many Razorpay calls per run
   SEND_CONFIRMATION_EMAIL: true,  // emails the person when their seat is confirmed
   EMAIL_MAX_PER_RUN: 25,          // confirmation e-mails sent per onSheetEdit / sendPendingEmails run (the rest wait for the next run)
+  BACKUP_KEEP: 7,                 // dailyBackup keeps this many "Backup yyyy-MM-dd" tabs
   MAX_BODY_BYTES: 8000
 };
 
 // Column order of the Registrations tab (setupSheet writes these headers; writes find columns by exact name).
-var VERSION = '2026-12-16.r3';   // shown by GET ?action=count so the owner can see which Code.gs is live
+var VERSION = '2026-12-16.r4';   // shown by GET ?action=count so the owner can see which Code.gs is live
 
 var COLUMNS = [
   'Registration ID', 'Created at', 'Status', 'Full name', 'Email', 'WhatsApp phone',
@@ -75,7 +80,8 @@ var COLUMNS = [
 // Header names older versions of the sheet used. setupSheet maps them onto today's COLUMNS when it migrates.
 var LEGACY_HEADERS = { 'timestamp': 'Created at', 'name': 'Full name', 'phone': 'WhatsApp phone' };
 // No whitespace, comma, semicolon, quote or angle bracket anywhere: the address goes straight into MailApp's `to`.
-var EMAIL_RE = /^[^\s@,;<>"]+@[^\s@,;<>"]+\.[^\s@,;<>"]{2,}$/;
+// The first character cannot be = + - (a formula-like start: never a real mailbox, and the cell would need escaping).
+var EMAIL_RE = /^[^\s@,;<>"=+\-][^\s@,;<>"]*@[^\s@,;<>"]+\.[^\s@,;<>"]{2,}$/;
 var HOUR_MS = 3600000;
 var CRED_CACHE_SECONDS = 21600;   // 6 h, the longest CacheService keeps anything
 var IDS_KEY = 'ids';              // cache: every Registration ID, " NH-AAAAAA NH-BBBBBB " ('*' = too many to cache)
@@ -181,8 +187,10 @@ function verify_(email, last4) {
   var n = CONFIG.NAME_HEADER ? col_(data.headers, CONFIG.NAME_HEADER, e) : -1;
   var s = CONFIG.STATUS_HEADER ? col_(data.headers, CONFIG.STATUS_HEADER) : -1;
 
-  var phoneFormatIssue = false;
-  for (var i = data.rows.length - 1; i >= 0; i--) {   // newest matching entry wins
+  // One mailbox can hold several rows (register makes a separate row when an unpaid one is already on file). Among the rows whose
+  // last 4 digits match, the best status wins: Paid / Verified > Payment submitted > Pending payment > anything else; newest breaks ties.
+  var phoneFormatIssue = false, best = null, bestRank = -1;
+  for (var i = data.rows.length - 1; i >= 0; i--) {
     var r = data.rows[i];
     if (normEmail_(r[e]) !== key) continue;
     var rawPhone = String(r[ph]);
@@ -192,17 +200,27 @@ function verify_(email, last4) {
     if (/[eE]/.test(rawPhone)) { phoneFormatIssue = true; continue; }
     var digits = rawPhone.replace(/\D/g, '');
     if (digits.length < 4 || digits.slice(-4) !== last4) continue;
-    var first = n >= 0 ? String(r[n]).trim().split(/\s+/)[0] : '';
+    var rank = statusRank_(s >= 0 ? r[s] : '');
+    if (rank > bestRank) { best = r; bestRank = rank; }
+  }
+  if (best) {
+    var first = n >= 0 ? String(best[n]).trim().split(/\s+/)[0] : '';
     emailRefund_('v', key);   // a right answer is not a guess
     return result_('found', {
       ok: true,
       registered: true,
       firstName: unsafeStrip_(first).slice(0, 40),
-      status: s >= 0 ? String(r[s]).trim().slice(0, 40) : ''
+      status: s >= 0 ? String(best[s]).trim().slice(0, 40) : ''
     });
   }
   // Unknown email and wrong digits get the same answer. phoneFormatIssue is logged (not told to the caller).
   return result_(phoneFormatIssue ? 'phone_misformatted' : 'not_found', { ok: true, registered: false });
+}
+
+// How good a Status is for the lookup: a paid seat beats a UTR under review, which beats an unpaid attempt.
+function statusRank_(v) {
+  var c = canonStatus_(v);
+  return c === 'Paid' || c === 'Verified' ? 4 : c === 'Payment submitted' ? 3 : c === 'Pending payment' ? 2 : 1;
 }
 
 /* =====================================================================
@@ -220,7 +238,7 @@ function register_(d) {
 
   // The global cap (60/min) counts every valid-looking request. The per-mailbox cap (5/h; the key folds case, +tag and
   // gmail dots) is checked and spent further down, only when a row is really written for someone without its token.
-  // Probing a person's address (pending_exists, duplicate, invalid) therefore cannot use up that person's budget.
+  // Probing a person's address (duplicate, invalid) therefore cannot use up that person's budget.
   var key = normEmail_(f.email);
   var limited = gate_('r', null, CONFIG.REGISTER_MAX_PER_MINUTE);
   if (limited === 'busy') return out_('register', 'busy', { ok: false, error: 'busy' });
@@ -231,41 +249,36 @@ function register_(d) {
 
   var res = withLock_(function () {
     var t = table_();
-    var held = 0, pending = [];
+    var held = 0, open = [];
     for (var i = 0; i < t.rows.length; i++) {
       var st = t.get(i, 'Status');
-      if (inList_(st, CONFIG.HOLD_STATUSES)) {
-        held++;
-        if (normEmail_(t.get(i, 'Email')) === key) {
-          return out_('register', 'duplicate', { ok: false, error: 'already_registered' });
-        }
-      } else if (st === 'Pending payment' && normEmail_(t.get(i, 'Email')) === key) {
-        pending.push(i);   // an unfinished earlier attempt
-      }
+      if (inList_(st, CONFIG.HOLD_STATUSES)) held++;
+      if (normEmail_(t.get(i, 'Email')) !== key) continue;
+      var cs = canonStatus_(st);
+      if (cs === 'Paid' || cs === 'Verified') return out_('register', 'duplicate', { ok: false, error: 'already_registered' });
+      // An unfinished earlier attempt (Pending payment) or an unverified UTR (Payment submitted). Rows with no Registration ID
+      // (migrated from an older layout) cannot be edited, referred to or matched by a token: they are ignored here.
+      if ((cs === 'Pending payment' || cs === 'Payment submitted') && t.get(i, 'Registration ID')) open.push(i);
     }
     if (CONFIG.SEAT_LIMIT > 0 && held >= CONFIG.SEAT_LIMIT) return out_('register', 'full', { ok: false, error: 'full' });
 
-    // An existing pending row is only touched by its owner (matching token) or once it is abandoned.
-    var pendingRow = -1, abandoned = false, unchecked = false;
-    if (pending.length) {
-      if (tokenIn) {
-        for (var p = 0; p < pending.length; p++) {
-          if (safeEqual_(t.get(pending[p], 'Token hash'), sha256_(tokenIn))) { pendingRow = pending[p]; break; }
-        }
-      }
-      if (pendingRow < 0) {
-        pendingRow = pending[pending.length - 1];
-        var gate = reusable_(t, pendingRow);
-        if (gate === 'paid') return out_('register', 'duplicate_paid', { ok: false, error: 'already_registered' });
-        if (gate !== 'ok' && gate !== 'ok_unchecked') return out_('register', 'pending_exists', { ok: false, error: 'pending_exists' });
-        abandoned = true;
-        unchecked = gate === 'ok_unchecked';
+    // Nobody proves they own an email address, so a row that does not belong to the caller is NEVER changed or blocked on.
+    // The caller's own token (the one register returned) edits its 'Pending payment' row in place; the same token on a
+    // 'Payment submitted' row is the same person asking again: already_registered. Anyone else gets a NEW row, flagged for the owner.
+    var ownRow = -1;
+    if (tokenIn) {
+      var hash = sha256_(tokenIn);
+      for (var p = 0; p < open.length; p++) {
+        if (!safeEqual_(t.get(open[p], 'Token hash'), hash)) continue;
+        if (canonStatus_(t.get(open[p], 'Status')) === 'Payment submitted') return out_('register', 'duplicate_submitted', { ok: false, error: 'already_registered' });
+        ownRow = open[p];
+        break;
       }
     }
 
-    // The per-mailbox hourly budget is only spent, and so only checked, when a row is really written for someone
-    // without the token (a new row, or an abandoned one taken over). The owner editing their own row is free.
-    if ((pendingRow < 0 || abandoned) && emailOver_('r', key, CONFIG.REGISTER_MAX_PER_EMAIL_PER_HOUR)) {
+    // The per-mailbox hourly budget is only spent, and so only checked, when a row is really written for someone without
+    // the token. The owner editing their own row is free. (Over the budget: rate_limited, whatever else is on file.)
+    if (ownRow < 0 && emailOver_('r', key, CONFIG.REGISTER_MAX_PER_EMAIL_PER_HOUR)) {
       return out_('register', 'rate_limited_email', { ok: false, error: 'rate_limited' });
     }
     var token = newToken_();
@@ -276,26 +289,27 @@ function register_(d) {
       'Amount (INR)': String(CONFIG.FEE_INR), 'Token hash': sha256_(token)
     };
     var regId;
-    if (pendingRow >= 0) {
+    if (ownRow >= 0) {
       // Never touches 'Razorpay order ID': one registration keeps one Razorpay order for its whole life.
-      regId = t.get(pendingRow, 'Registration ID');
-      values['Created at'] = stamp_();   // doubles as "last activity" for the abandoned check and reconcile's age limit
-      if (unchecked && t.get(pendingRow, 'Notes').indexOf('could not be checked') < 0) {
-        var prevNote = t.get(pendingRow, 'Notes');
-        values['Notes'] = (prevNote ? prevNote + '; ' : '') + 'Row reused although its Razorpay order ' + t.get(pendingRow, 'Razorpay order ID') + ' could not be checked: look it up in the Razorpay dashboard';
-      }
-      t.update(pendingRow, values);
+      regId = t.get(ownRow, 'Registration ID');
+      values['Created at'] = stamp_();   // doubles as "last activity" (reconcile's age limit)
+      t.update(ownRow, values);
     } else {
       regId = newRegId_(t);
       values['Status'] = 'Pending payment';
       values['Registration ID'] = regId;
       values['Created at'] = stamp_();
+      if (open.length) {
+        var ids = open.slice(0, 3).map(function (k) { return t.get(k, 'Registration ID'); });
+        values['Notes'] = 'Same email as ' + ids.join(', ') + ' — check before verifying';
+        log_('register', 'same_email_row');
+      }
       t.append(values);
     }
     CacheService.getScriptCache().put(credKey_(regId), sha256_(token), CRED_CACHE_SECONDS);   // keeps authed_ in step with the rotated token
     addKnownId_(regId);
-    wrote = pendingRow < 0 || abandoned;   // a brand-new row or a taken-over abandoned one; the owner editing their own row is free
-    return out_('register', pendingRow < 0 ? 'created' : (abandoned ? 'reused' : 'updated'), {
+    wrote = ownRow < 0;   // a brand-new row; the owner editing their own row is free
+    return out_('register', ownRow < 0 ? 'created' : 'updated', {
       ok: true,
       registrationId: regId,
       token: token,
@@ -306,26 +320,6 @@ function register_(d) {
   });
   if (wrote) emailHit_('r', key);
   return res;
-}
-
-// Can a 'Pending payment' row be taken over by someone who does not hold its token?
-// 'ok' = abandoned and not paid · 'ok_unchecked' = abandoned, and its order cannot be checked at all (no keys, or Razorpay
-// says 4xx: another account / test->live switch); reuse is allowed so nobody is locked out for ever, and the order ID is
-// kept so a later capture is still found · 'paid' = Razorpay says it was paid (row is now marked Paid) · 'exists' = leave it alone.
-// A temporary failure (HTTP 5xx, timeout, 429) or anything unclear is 'exists'.
-function reusable_(t, i) {
-  var idle = Date.now() - stampMs_(t.get(i, 'Created at'));
-  if (!(idle > CONFIG.PENDING_REUSE_MINUTES * 60000)) return 'exists';   // recent, or an unreadable stamp
-  var orderId = t.get(i, 'Razorpay order ID');
-  if (!orderId) return 'ok';
-  if (!/^order_[A-Za-z0-9]+$/.test(orderId)) { log_('register', 'pending_unverifiable'); return 'exists'; }
-  if (!hasRazorpay_()) { log_('register', 'pending_unchecked'); return 'ok_unchecked'; }
-  var got = null;
-  try { got = fetchCaptured_(orderId); } catch (err) { got = null; }   // the one Razorpay call this path makes
-  if (!got) { log_('register', 'pending_check_failed'); return 'exists'; }
-  if (got.gone) { log_('register', 'pending_unchecked'); return 'ok_unchecked'; }
-  if (!got.payment) return 'ok';
-  return markPaid_(t, i, String(got.payment.id)) >= 0 ? 'paid' : 'exists';
 }
 
 // Server-side validation. Every field is checked here, whatever the browser did.
@@ -377,9 +371,11 @@ function order_(d) {
   if (!hasRazorpay_()) return out_('order', 'unavailable', { ok: false, error: 'online_payment_unavailable' });
   var a = authed_(d);
   if (a.error) return out_('order', a.error, { ok: false, error: a.error });
-  if (payThrottled_(a.regId)) return out_('order', 'rate_limited', { ok: false, error: 'rate_limited' });
+  var throttled = payThrottled_(a.regId);
+  if (throttled === 'busy') return out_('order', 'busy', { ok: false, error: 'busy' });
+  if (throttled) return out_('order', 'rate_limited', { ok: false, error: 'rate_limited' });
 
-  return withLock_(function () {
+  return withLockMail_(function () {
     var t = table_();
     var i = t.find('Registration ID', a.regId);
     if (i < 0) return out_('order', 'not_found', { ok: false, error: 'not_found' });
@@ -451,12 +447,19 @@ function flagOffAmount_(t, i, p) {
   var prev = t.get(i, 'Notes');
   if (prev.indexOf(String(p.id)) < 0) {
     t.update(i, { 'Notes': (prev ? prev + '; ' : '') + 'Captured payment ' + p.id + ' amount ' + Number(p.amount) + ' paise differs from the current fee ' + CONFIG.FEE_INR * 100 + ': check it' });
+    log_('payment', 'amount_mismatch');   // once per payment: the owner's digest counts events, not every 15-minute re-check
   }
-  log_('payment', 'amount_mismatch');
 }
 
-// Verifies the signature Razorpay Checkout returns (HMAC-SHA256 of "order_id|payment_id" with the secret).
-// The payment is accepted only for the order stored on the row, which order_ created for exactly this registration.
+// Confirms a payment the browser reports. Three steps, and the script lock is held only in the last (never during a Razorpay call):
+//  1. read-only: the order must be the one stored on the row, and the signature (HMAC-SHA256 of "order_id|payment_id" with the
+//     secret) must match. A signature only proves Razorpay's checkout issued it: with auto-capture off the payment can be merely
+//     'authorized' (money not taken), so
+//  2. Razorpay is asked for the order's payments and the signed payment must be 'captured' for the full fee (same rule as reconcile).
+//     If Razorpay cannot be reached, or the payment is not captured yet, nothing is written: reconcilePayments applies it later.
+//  3. under the lock the row is found again by ID and the payment applied (applyPayment_). The e-mail goes out after the lock.
+// A signed payment for a row that is already Paid / Verified is never an error for the payer, but if it is a different payment
+// than the one on record the row gets a refund flag (applyPayment_).
 function confirm_(d) {
   if (!hasRazorpay_()) return out_('confirm', 'unavailable', { ok: false, error: 'online_payment_unavailable' });
   var a = authed_(d);
@@ -465,18 +468,43 @@ function confirm_(d) {
   if (!/^order_[A-Za-z0-9]{6,40}$/.test(orderId) || !/^pay_[A-Za-z0-9]{6,40}$/.test(paymentId) || !/^[a-f0-9]{64}$/.test(sig)) {
     return out_('confirm', 'invalid', { ok: false, error: 'invalid' });
   }
-  return withLock_(function () {
+  var t0 = table_();
+  var i0 = t0.find('Registration ID', a.regId);
+  if (i0 < 0) return out_('confirm', 'not_found', { ok: false, error: 'not_found' });
+  var st0 = t0.get(i0, 'Status'), settled = inList_(st0, ['Paid', 'Verified']);
+  var stored = t0.get(i0, 'Razorpay order ID');
+  if (!stored || !safeEqual_(stored, orderId)) {
+    return settled ? out_('confirm', 'already_paid', { ok: true, status: st0 }) : out_('confirm', 'order_mismatch', { ok: false, error: 'not_verified' });
+  }
+  if (!safeEqual_(hmacHex_(orderId + '|' + paymentId, rzpKeys_().secret), sig)) {
+    return settled ? out_('confirm', 'already_paid', { ok: true, status: st0 }) : out_('confirm', 'bad_signature', { ok: false, error: 'not_verified' });
+  }
+  if (settled && t0.get(i0, 'Razorpay payment ID') === paymentId) return out_('confirm', 'already_paid', { ok: true, status: st0 });
+
+  var got = null;
+  try { got = fetchCaptured_(orderId); } catch (err) { got = null; }   // no lock held
+  if (!got) {
+    log_('confirm', 'razorpay_unreachable');
+    return settled ? { ok: true, status: st0 } : { ok: false, error: 'not_verified' };
+  }
+  if (!got.payment || String(got.payment.id) !== paymentId) {
+    if (settled) return out_('confirm', 'already_paid', { ok: true, status: st0 });
+    if (got.off) withLock_(function () {   // captured, but not for the fee: flag it for the owner, never mark Paid
+      var t = table_(), i = t.find('Registration ID', a.regId);
+      if (i >= 0 && t.get(i, 'Razorpay order ID') === orderId) flagOffAmount_(t, i, got.off);
+    });
+    return out_('confirm', 'not_captured', { ok: false, error: 'not_verified' });
+  }
+  return withLockMail_(function () {
     var t = table_();
     var i = t.find('Registration ID', a.regId);
     if (i < 0) return out_('confirm', 'not_found', { ok: false, error: 'not_found' });
-    var st = t.get(i, 'Status');
-    if (inList_(st, ['Paid', 'Verified'])) return out_('confirm', 'already_paid', { ok: true, status: st });
-    var stored = t.get(i, 'Razorpay order ID');
-    if (!stored || !safeEqual_(stored, orderId)) return out_('confirm', 'order_mismatch', { ok: false, error: 'not_verified' });
-    var expected = hmacHex_(orderId + '|' + paymentId, rzpKeys_().secret);
-    if (!safeEqual_(expected, sig)) return out_('confirm', 'bad_signature', { ok: false, error: 'not_verified' });
-    if (applyPayment_(t, i, paymentId) !== 'paid') return out_('confirm', 'not_payable', { ok: false, error: 'not_payable' });
-    return out_('confirm', 'paid', { ok: true, status: 'Paid', registrationId: a.regId });
+    if (t.get(i, 'Razorpay order ID') !== orderId) return out_('confirm', 'order_mismatch', { ok: false, error: 'not_verified' });
+    var outcome = applyPayment_(t, i, paymentId);
+    if (outcome === 'paid') return out_('confirm', 'paid', { ok: true, status: 'Paid', registrationId: a.regId });
+    var now = canonStatus_(t.get(i, 'Status'));
+    if (now === 'Paid' || now === 'Verified') return out_('confirm', 'already_paid', { ok: true, status: now });
+    return out_('confirm', 'not_payable', { ok: false, error: 'not_payable' });
   });
 }
 
@@ -488,7 +516,9 @@ function utr_(d) {
   if (a.error) return out_('utr', a.error, { ok: false, error: a.error });
   var utr = str_(d.utr).replace(/\s+/g, '').toUpperCase();
   if (!/^[A-Z0-9]{10,25}$/.test(utr)) return out_('utr', 'invalid', { ok: false, error: 'invalid_utr' });
-  if (payThrottled_(a.regId)) return out_('utr', 'rate_limited', { ok: false, error: 'rate_limited' });
+  var throttled = payThrottled_(a.regId);
+  if (throttled === 'busy') return out_('utr', 'busy', { ok: false, error: 'busy' });
+  if (throttled) return out_('utr', 'rate_limited', { ok: false, error: 'rate_limited' });
 
   return withLock_(function () {
     var t = table_();
@@ -509,26 +539,62 @@ function utr_(d) {
 
 // Moves a row to Paid (if the status machine allows it). Returns the row's index (it can move if a human
 // re-sorted the Sheet), or -1 when the move is not allowed and nothing was written.
+// Nothing is e-mailed here (the caller holds the script lock): the confirmation is claimed on the row ('sending <time>')
+// and queued; the caller's withLockMail_ sends it once the lock is released (flushMail_).
+// Owner flags go into the same write as the status change: a UTR that was also submitted for this row (the payer may have
+// paid twice), or another Paid / Verified row with the same mailbox (two rows, one person).
 function markPaid_(t, i, paymentId) {
-  var j = setStatus_(t, i, 'Paid', { 'Razorpay payment ID': paymentId, 'Paid at': stamp_() });
+  var flags = [], utr = t.get(i, 'UPI transaction ID (UTR)');
+  if (utr && canonStatus_(t.get(i, 'Status')) === 'Payment submitted') flags.push('UPI UTR ' + utr + ' also submitted: if that payment arrived, refund one');
+  var twin = paidTwin_(t, i);
+  if (twin) flags.push('Same email as ' + twin + ' (already paid): possible duplicate, refund one');
+  var extra = { 'Razorpay payment ID': paymentId, 'Paid at': stamp_() };
+  if (flags.length) { var prev = t.get(i, 'Notes'); extra['Notes'] = (prev ? prev + '; ' : '') + flags.join('; '); }
+  var j = setStatus_(t, i, 'Paid', extra);
   if (j < 0) return -1;
+  if (flags.length) log_('payment', 'needs_review');
   CacheService.getScriptCache().remove('count');
-  sendConfirmation_(t, j);
+  if (MailApp.getRemainingDailyQuota() - mailQueue_.length < 1) { if (CONFIG.SEND_CONFIRMATION_EMAIL) log_('email', 'quota_exhausted'); }
+  else {
+    // The row is already Paid: a failure to mark the e-mail must never turn that into an error for the payer (the hourly catch-up mails it).
+    try { var job = claimMail_(t, j); if (job) mailQueue_.push(job); } catch (err) { log_('email', 'claim_failed'); }
+  }
   return j;
 }
 
+// The Registration ID of another Paid / Verified row with the same mailbox as row i, or ''.
+function paidTwin_(t, i) {
+  var key = normEmail_(t.get(i, 'Email')), me = t.get(i, 'Registration ID');
+  if (!key) return '';
+  for (var k = 0; k < t.rows.length; k++) {
+    if (k === i || !inList_(t.get(k, 'Status'), ['Paid', 'Verified'])) continue;
+    if (normEmail_(t.get(k, 'Email')) === key && t.get(k, 'Registration ID') !== me) return t.get(k, 'Registration ID') || 'a legacy row';
+  }
+  return '';
+}
+
+// Adds a line to Notes (once per `key`: it is skipped if Notes already holds the key). Returns true when it wrote.
+function noteOnce_(t, i, key, text) {
+  var prev = t.get(i, 'Notes');
+  if (prev.indexOf(key) > -1) return false;
+  t.update(i, { 'Notes': (prev ? prev + '; ' : '') + text });
+  return true;
+}
+
 // A payment Razorpay has captured (or whose signature we verified) for this row's order.
-// 'paid' = row is now Paid · 'already_paid' = nothing to do · 'needs_review' = the row is Rejected/Cancelled (or odd):
-// the status is NOT changed, a note is written for the owner and 'needs_review' is logged, so money is never ignored silently.
+// 'paid' = row is now Paid · 'already_paid' = nothing to do (this very payment is on record) · 'needs_review' = money that
+// the row cannot take: the status is NOT changed, a note is written for the owner (once) and 'needs_review' is logged, so money
+// is never ignored silently. That covers a Rejected/Cancelled row, and a row that is ALREADY Paid / Verified (by UTR or by
+// another payment): the capture is a second payment, flagged "Second payment pay_x — refund".
 function applyPayment_(t, i, paymentId) {
   var st = t.get(i, 'Status'), cs = canonStatus_(st);
-  // A Verified row is the owner's UPI verification: a Razorpay capture on it with no payment recorded is a second payment.
-  if (cs === 'Paid' || (cs === 'Verified' && t.get(i, 'Razorpay payment ID'))) return 'already_paid';
+  if (cs === 'Paid' || cs === 'Verified') {
+    if (t.get(i, 'Razorpay payment ID') === paymentId) return 'already_paid';
+    if (noteOnce_(t, i, paymentId, 'Second payment ' + paymentId + ' — refund')) log_('payment', 'needs_review');
+    return 'needs_review';
+  }
   if (canMove_(st, 'Paid') && markPaid_(t, i, paymentId) >= 0) return 'paid';
-  var note = 'Captured payment ' + paymentId + ' needs refund/review';
-  var prev = t.get(i, 'Notes');
-  if (prev.indexOf(paymentId) < 0) t.update(i, { 'Notes': (prev ? prev + '; ' : '') + note });
-  log_('payment', 'needs_review');
+  if (noteOnce_(t, i, paymentId, 'Captured payment ' + paymentId + ' needs refund/review')) log_('payment', 'needs_review');
   return 'needs_review';
 }
 
@@ -570,19 +636,22 @@ function reconcilePayments() {
   try {
     list = withLock_(function () {
       var t = table_(), now = Date.now(), maxAge = CONFIG.RECONCILE_MAX_AGE_HOURS * HOUR_MS;
+      var verifiedMaxAge = Math.max(maxAge, CONFIG.RECONCILE_VERIFIED_MAX_AGE_DAYS * 24 * HOUR_MS);
       var pend = [], dead = [];
       for (var i = 0; i < t.rows.length; i++) {
         var orderId = t.get(i, 'Razorpay order ID');
-        if (!/^order_[A-Za-z0-9]+$/.test(orderId)) continue;
+        if (!/^order_[A-Za-z0-9]+$/.test(orderId) || !t.get(i, 'Registration ID')) continue;
         var st = canonStatus_(t.get(i, 'Status'));
-        // 'Payment submitted' too: the person may have sent a UTR and also paid on Razorpay. A Verified row with no
-        // recorded Razorpay payment is polled so a second (Razorpay) payment gets flagged for refund review.
+        // 'Payment submitted' too: the person may have sent a UTR and also paid on Razorpay (it is then marked Paid and the UTR is
+        // flagged). A Verified row with no recorded Razorpay payment is polled (for RECONCILE_VERIFIED_MAX_AGE_DAYS) so a second
+        // (Razorpay) payment gets flagged for refund review.
         var isPend = st === 'Pending payment' || st === 'Payment submitted';
         var isDead = st === 'Rejected' || st === 'Cancelled' || (st === 'Verified' && !t.get(i, 'Razorpay payment ID'));
         if (!isPend && !isDead) continue;
-        if (isDead && t.get(i, 'Notes').indexOf('needs refund/review') > -1) continue;   // already flagged
+        var notes = t.get(i, 'Notes');
+        if (isDead && (notes.indexOf('needs refund/review') > -1 || notes.indexOf('Second payment') > -1)) continue;   // already flagged
         var ts = stampMs_(t.get(i, 'Created at'));
-        if (now - ts > maxAge) { counts.too_old++; continue; }   // an unreadable stamp is NOT skipped
+        if (now - ts > (st === 'Verified' ? verifiedMaxAge : maxAge)) { counts.too_old++; continue; }   // an unreadable stamp is NOT skipped
         (isPend ? pend : dead).push({ regId: t.get(i, 'Registration ID'), orderId: orderId, ts: isNaN(ts) ? Infinity : ts });
       }
       var all = pend.concat(dead);
@@ -620,7 +689,7 @@ function reconcilePayments() {
     }
     if (!got.payment) { counts.none++; continue; }
     try {
-      var outcome = withLock_(function () {
+      var outcome = withLockMail_(function () {
         var t = table_();
         var i = t.find('Registration ID', c.regId);                 // re-find: rows may have moved during the fetch
         if (i < 0) return 'gone';
@@ -634,6 +703,7 @@ function reconcilePayments() {
     }
   }
   log_('reconcile', 'done', counts);
+  noteReconcile_(counts);
   try { sendPendingEmails(); } catch (err) { log_('email_catchup', 'failed'); }   // one trigger is enough when Razorpay is on
 }
 
@@ -656,20 +726,42 @@ function onSheetEdit(e) {
   // 1) Under the lock, only look and mark: each row to mail gets 'Email sent at' = 'sending <time>' (so no other run, trigger
   //    or edit can pick it up) and its details are copied out. 2) Mails go out with the lock RELEASED (a MailApp call can take
   //    seconds, and the lock is what register / order / confirm wait on). 3) Each result is recorded under its own short lock:
-  //    the real time on success, the mark cleared on failure so the hourly catch-up retries it.
+  //    the real time on success, the mark cleared on failure so the hourly catch-up retries it. (deliverJobs_)
   var jobs = withLock_(function () {
     var t = table_();   // fresh, under the lock
     var quota = Math.max(0, MailApp.getRemainingDailyQuota());
     var cap = Math.min(CONFIG.EMAIL_MAX_PER_RUN, quota), picked = [];
     for (var i = r1 - 2; i <= r2 - 2 && i < t.rows.length && picked.length < cap; i++) {
-      if (canonStatus_(t.get(i, 'Status')) !== 'Verified' || emailDone_(t.get(i, 'Email sent at')) || !EMAIL_RE.test(t.get(i, 'Email'))) continue;
-      t.update(i, { 'Email sent at': 'sending ' + stamp_() });
-      picked.push(emailJob_(t, i));
+      var job = claimMail_(t, i);
+      if (job) picked.push(job);
     }
     return picked;
   });
   if (!Array.isArray(jobs)) { log_('email', 'busy'); return; }
-  var counts = { picked: jobs.length, sent: 0, failed: 0, busy: 0 };
+  var counts = deliverJobs_(jobs);
+  counts.picked = jobs.length;
+  log_('email', 'edit_done', counts);
+}
+
+// Call with the script lock held. Claims row i's confirmation e-mail: only a Paid / Verified row with a Registration ID, a valid
+// address and no 'Email sent at' yet; marks it 'sending <time>' and returns the job (what to send), else null. The caller sends
+// it after releasing the lock (deliverJobs_) and checks the daily quota first.
+function claimMail_(t, i) {
+  if (!CONFIG.SEND_CONFIRMATION_EMAIL) return null;
+  var st = canonStatus_(t.get(i, 'Status'));
+  if (st !== 'Paid' && st !== 'Verified') return null;
+  if (emailDone_(t.get(i, 'Email sent at'))) return null;
+  if (!t.get(i, 'Registration ID')) { log_('email', 'no_id'); return null; }
+  if (!EMAIL_RE.test(t.get(i, 'Email'))) { log_('email', 'bad_address'); return null; }
+  var j = t.update(i, { 'Email sent at': 'sending ' + stamp_() });
+  return emailJob_(t, j);
+}
+
+// Sends claimed jobs with NO lock held, then records each result under its own short lock (the time on success; on failure
+// the mark is cleared so the catch-up retries). Returns { sent, failed, busy }. If a result cannot be recorded (lock busy) the cell
+// keeps its 'sending <time>' mark, which is never mailed twice within EMAIL_SENDING_STALE_MINUTES.
+function deliverJobs_(jobs) {
+  var counts = { sent: 0, failed: 0, busy: 0 };
   jobs.forEach(function (job) {
     var ok = false;
     try { MailApp.sendEmail(job.mail); ok = true; } catch (err) { log_('email', 'failed'); }
@@ -679,10 +771,23 @@ function onSheetEdit(e) {
       t.update(i, { 'Email sent at': ok ? stamp_() : '' });
       return 'ok';
     });
-    if (done !== 'ok') { counts.busy++; log_('email', ok ? 'mark_failed' : 'unmark_failed'); }   // sent but unrecorded (rare): the cell still reads 'sending ...', so it is never mailed twice
+    if (done !== 'ok') { counts.busy++; log_('email', ok ? 'mark_failed' : 'unmark_failed'); }
     if (ok) counts.sent++; else counts.failed++;
   });
-  log_('email', 'edit_done', counts);
+  return counts;
+}
+
+// Confirmation e-mails claimed by markPaid_ during this execution, waiting for the lock to be released.
+var mailQueue_ = [];
+function flushMail_() {
+  var jobs = mailQueue_;
+  mailQueue_ = [];
+  if (!jobs.length) return;
+  log_('email', 'confirm_done', deliverJobs_(jobs));
+}
+// withLock_, then (lock released, even if fn threw) the queued confirmation e-mails. Use for anything that can call markPaid_.
+function withLockMail_(fn) {
+  try { return withLock_(fn); } finally { flushMail_(); }
 }
 
 // What one confirmation e-mail needs, copied out of the row so it can be sent without the lock.
@@ -713,60 +818,28 @@ function confirmationMail_(to, first, id, track) {
 function sendPendingEmails() {
   if (!CONFIG.SEND_CONFIRMATION_EMAIL) return;
   var counts = { candidates: 0, sent: 0, quota: 0, failed: 0, skipped: 0, busy: 0, deferred: 0 };
-  var list = withLock_(function () {
-    var t = table_(), ids = [];
+  // One short lock to pick and mark the rows (bounded by EMAIL_MAX_PER_RUN and by the quota); the mails go out after it.
+  var jobs = withLock_(function () {
+    var t = table_(), idx = [];
     for (var i = 0; i < t.rows.length; i++) {
       var st = canonStatus_(t.get(i, 'Status'));
       if ((st !== 'Paid' && st !== 'Verified') || emailDone_(t.get(i, 'Email sent at'))) continue;
-      if (!EMAIL_RE.test(t.get(i, 'Email'))) { counts.skipped++; continue; }
-      ids.push(t.get(i, 'Registration ID'));
+      if (!EMAIL_RE.test(t.get(i, 'Email')) || !t.get(i, 'Registration ID')) { counts.skipped++; continue; }
+      idx.push(i);
     }
-    return ids;
+    counts.candidates = idx.length;
+    if (idx.length > CONFIG.EMAIL_MAX_PER_RUN) { counts.deferred = idx.length - CONFIG.EMAIL_MAX_PER_RUN; idx = idx.slice(0, CONFIG.EMAIL_MAX_PER_RUN); }
+    var allowed = Math.max(0, MailApp.getRemainingDailyQuota());
+    if (idx.length > allowed) { counts.quota = idx.length - allowed; idx = idx.slice(0, allowed); }
+    if (counts.quota) log_('email', 'quota_exhausted');
+    var picked = [];
+    idx.forEach(function (i) { var job = claimMail_(t, i); if (job) picked.push(job); else counts.skipped++; });
+    return picked;
   });
-  if (!Array.isArray(list)) { log_('email_catchup', 'busy'); return; }
-  counts.candidates = list.length;
-  if (list.length > CONFIG.EMAIL_MAX_PER_RUN) { counts.deferred = list.length - CONFIG.EMAIL_MAX_PER_RUN; list = list.slice(0, CONFIG.EMAIL_MAX_PER_RUN); }
-  for (var k = 0; k < list.length; k++) {
-    if (MailApp.getRemainingDailyQuota() < 1) { counts.quota = list.length - k; break; }
-    var regId = list[k];
-    var out = withLock_(function () {
-      var t = table_();
-      var i = t.find('Registration ID', regId);   // re-find: rows may have moved
-      return i < 0 ? 'gone' : sendConfirmation_(t, i);
-    });
-    if (typeof out !== 'string') counts.busy++;
-    else if (out === 'sent') counts.sent++;
-    else if (out === 'failed') counts.failed++;
-    else if (out === 'quota') { counts.quota = list.length - k; break; }
-    else counts.skipped++;
-  }
+  if (!Array.isArray(jobs)) { log_('email_catchup', 'busy'); return; }
+  var done = deliverJobs_(jobs);
+  counts.sent = done.sent; counts.failed = done.failed; counts.busy = done.busy;
   log_('email_catchup', 'done', counts);
-}
-
-// Sends the confirmation e-mail for row i and records 'Email sent at', only after the send worked.
-// Never sends twice (a filled 'Email sent at' means done), checks the daily quota first, and only mails Paid / Verified
-// rows. Call it with the script lock held. Returns 'sent' | 'already' | 'off' | 'status' | 'bad_address' | 'quota' | 'failed'.
-function sendConfirmation_(t, i) {
-  if (!CONFIG.SEND_CONFIRMATION_EMAIL) return 'off';
-  var st = canonStatus_(t.get(i, 'Status'));
-  if (st !== 'Paid' && st !== 'Verified') return 'status';
-  if (emailDone_(t.get(i, 'Email sent at'))) return 'already';
-  var to = t.get(i, 'Email');
-  if (!EMAIL_RE.test(to)) { log_('email', 'bad_address'); return 'bad_address'; }
-  try {
-    if (MailApp.getRemainingDailyQuota() < 1) { log_('email', 'quota_exhausted'); return 'quota'; }
-    MailApp.sendEmail(emailJob_(t, i).mail);
-  } catch (err) {
-    log_('email', 'failed');
-    return 'failed';
-  }
-  try {
-    t.update(i, { 'Email sent at': stamp_() });
-  } catch (err) {
-    log_('email', 'mark_failed');   // sent, but not recorded: the owner sees an empty cell. Rare.
-  }
-  log_('email', 'sent');
-  return 'sent';
 }
 
 /* =====================================================================
@@ -859,6 +932,128 @@ function migrateSheet_(ss, sh) {
   if (values.length > all.length) sh.getRange(all.length + 1, 1, values.length - all.length, COLUMNS.length).clearContent();
   log_('setup', 'migrated', { rows: out.length, dropped: dropped, added: added, backup: 1 });
   return { ok: true };
+}
+
+/* =====================================================================
+   Operations: daily backup tab, daily digest e-mail (both time-driven triggers)
+   ===================================================================== */
+
+var BACKUP_RE = /^Backup \d{4}-\d{2}-\d{2}$/;   // the ONLY tabs dailyBackup ever deletes ("Backup before migration ..." and every other tab are safe)
+
+/**
+ * Time-driven (Triggers → Add → dailyBackup, Time-driven, Day timer, 2am to 3am).
+ * Copies the Registrations tab into the SAME spreadsheet as a hidden tab "Backup yyyy-MM-dd" (India date; a second run the same
+ * day replaces that day's copy) and deletes the older "Backup yyyy-MM-dd" tabs it made beyond the newest CONFIG.BACKUP_KEEP (7).
+ * It stays inside this spreadsheet (see @OnlyCurrentDoc), so it protects against a wrong sort, paste or delete, not against
+ * losing the spreadsheet itself: for that, File → Download → .xlsx now and then. Restore = unhide the tab, copy its rows back.
+ * The copy is taken under the script lock so no registration is half-written in it. Logs counts only.
+ */
+function dailyBackup() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sh = CONFIG.SHEET_NAME ? ss.getSheetByName(CONFIG.SHEET_NAME) : ss.getSheets()[0];
+  if (!sh) { log_('backup', 'no_sheet'); throw new Error('dailyBackup: the registrations tab was not found. Nothing was copied.'); }
+  var name = 'Backup ' + stamp_().slice(0, 10);
+  var res = withLock_(function () {
+    ss.getSheets().forEach(function (x) { if (x.getName() === name) ss.deleteSheet(x); });   // today's earlier copy, replaced
+    var copy = sh.copyTo(ss);
+    copy.setName(name);
+    copy.hideSheet();
+    var mine = ss.getSheets().filter(function (x) { return BACKUP_RE.test(x.getName()) && x.getName() !== sh.getName(); })
+      .sort(function (a, b) { return a.getName() < b.getName() ? 1 : (a.getName() > b.getName() ? -1 : 0); });   // newest first
+    var old = mine.slice(Math.max(1, CONFIG.BACKUP_KEEP));
+    old.forEach(function (x) { ss.deleteSheet(x); });
+    return { kept: mine.length - old.length, deleted: old.length };
+  });
+  if (res && res.error === 'busy') { log_('backup', 'busy'); throw new Error('dailyBackup: the script was busy (lock not available), so no backup was made today.'); }
+  log_('backup', 'done', res);
+}
+
+// Counters kept in one Script Property (JSON): events that need the owner's eyes, and what reconcilePayments did since the last digest.
+var OPS_KEY = 'OPS_STATE';
+var TRACKED_EVENTS = ['needs_review', 'schema_mismatch', 'amount_mismatch', 'quota_exhausted'];
+function readOps_() {
+  var o = {};
+  try { o = JSON.parse(PropertiesService.getScriptProperties().getProperty(OPS_KEY) || '{}') || {}; } catch (e) { o = {}; }
+  o.events = o.events || {};
+  o.reconcile = o.reconcile || { runs: 0, paid: 0, needs_review: 0, errors: 0, aborted: 0, last: '' };
+  return o;
+}
+function writeOps_(o) { PropertiesService.getScriptProperties().setProperty(OPS_KEY, JSON.stringify(o)); }
+function bumpEvent_(name) {
+  var o = readOps_();
+  o.events[name] = (Number(o.events[name]) || 0) + 1;
+  writeOps_(o);
+}
+function noteReconcile_(c) {
+  try {
+    var o = readOps_(), r = o.reconcile;
+    r.runs++; r.paid += c.paid || 0; r.needs_review += c.needs_review || 0; r.errors += c.errors || 0; r.aborted += c.aborted || 0; r.last = stamp_();
+    writeOps_(o);
+  } catch (e) { /* the digest is a convenience: never break a payment run for it */ }
+}
+
+var FLAG_RE = /refund|review|check|differs|Same email/i;   // the Notes lines this script writes for the owner to act on
+
+/**
+ * Time-driven (Triggers → Add → dailyDigest, Time-driven, Day timer, 8am to 9am). One e-mail a day to the script owner
+ * (Session.getEffectiveUser().getEmail()), about ten lines: registrations by Status, rows whose Notes ask for a decision
+ * (Registration IDs only, never names, e-mails or phones), what reconcilePayments did, confirmations still waiting, mail
+ * quota left, and how often needs_review / schema_mismatch / amount_mismatch / quota_exhausted happened since the last digest.
+ * It is sent every day on purpose: a day without it means the trigger, the script or the account is broken (heartbeat).
+ * Clear a row's Notes cell once you have dealt with its flag, or it is listed again tomorrow.
+ */
+function dailyDigest() {
+  var to = '';
+  try { to = String(Session.getEffectiveUser().getEmail() || ''); } catch (e) { to = ''; }
+  if (!EMAIL_RE.test(to)) { log_('digest', 'no_recipient'); throw new Error('dailyDigest: cannot read the script owner\'s e-mail address, so nothing was sent.'); }
+
+  var ops = readOps_(), lines = [], attention = false;
+  lines.push('NON HUB daily check, ' + stamp_() + ' IST, backend ' + VERSION);
+  try {
+    var t = table_(), by = {}, flagged = [], waiting = 0;
+    for (var i = 0; i < t.rows.length; i++) {
+      var cs = canonStatus_(t.get(i, 'Status')) || 'Other';
+      by[cs] = (by[cs] || 0) + 1;
+      if (FLAG_RE.test(t.get(i, 'Notes'))) flagged.push(t.get(i, 'Registration ID') || 'row ' + (i + 2));
+      if (CONFIG.SEND_CONFIRMATION_EMAIL && (cs === 'Paid' || cs === 'Verified') && !emailDone_(t.get(i, 'Email sent at')) && EMAIL_RE.test(t.get(i, 'Email'))) waiting++;
+    }
+    lines.push('Registrations (' + t.rows.length + '): ' + STATUSES.concat(['Other']).map(function (k) { return k + ' ' + (by[k] || 0); }).join(', '));
+    if (flagged.length) {
+      attention = true;
+      lines.push('Needs your review (' + flagged.length + '): ' + flagged.slice(0, 15).join(', ') + (flagged.length > 15 ? ' and ' + (flagged.length - 15) + ' more' : '') + '. Read the Notes cell, then clear it.');
+    } else lines.push('Needs your review: nothing.');
+    lines.push('Confirmations waiting to be e-mailed: ' + waiting);
+  } catch (err) {
+    attention = true;
+    lines.push('Registrations: the sheet could not be read (' + (err && err.message === 'schema_mismatch' ? 'a column was renamed or removed: schema_mismatch' : 'error') + '). Check the Registrations tab headers.');
+  }
+  var r = ops.reconcile;
+  if (!hasRazorpay_()) lines.push('Razorpay: no keys set (UPI only).');
+  else if (!r.runs) { attention = true; lines.push('Razorpay: reconcilePayments has NOT run since the last digest. Check its trigger.'); }
+  else {
+    if (r.errors || r.aborted) attention = true;
+    lines.push('Razorpay checks since the last digest: ' + r.runs + ' runs, ' + r.paid + ' paid, ' + r.needs_review + ' needs review, ' + r.errors + ' errors, ' + r.aborted + ' stopped early (last run ' + r.last + ').');
+  }
+  var quota = Math.max(0, MailApp.getRemainingDailyQuota());
+  lines.push('Mail quota left today: ' + quota);
+  var ev = TRACKED_EVENTS.map(function (k) { if (ops.events[k]) attention = true; return k + ' ' + (Number(ops.events[k]) || 0); });
+  lines.push('Events since the last digest: ' + ev.join(', '));
+  try {
+    var tabs = SpreadsheetApp.getActiveSpreadsheet().getSheets().map(function (x) { return x.getName(); }).filter(function (n) { return BACKUP_RE.test(n); }).sort();
+    if (tabs.length) lines.push('Backups: ' + tabs.length + ' tabs, newest "' + tabs[tabs.length - 1] + '".');
+    else { attention = true; lines.push('Backups: none yet. Check the dailyBackup trigger.'); }
+  } catch (err) { lines.push('Backups: could not be listed.'); }
+
+  if (quota < 1) { log_('digest', 'quota_exhausted'); return; }   // cannot send; the counters stay for tomorrow
+  MailApp.sendEmail({ to: to, subject: 'NON HUB daily check: ' + (attention ? 'action needed' : 'all fine'), body: lines.join('\n') });
+  // Start the next day's counts (what this digest reported is subtracted, so a run that happened meanwhile is not lost).
+  try {
+    var now = readOps_();
+    TRACKED_EVENTS.forEach(function (k) { now.events[k] = Math.max(0, (Number(now.events[k]) || 0) - (Number(ops.events[k]) || 0)); });
+    ['runs', 'paid', 'needs_review', 'errors', 'aborted'].forEach(function (k) { now.reconcile[k] = Math.max(0, (Number(now.reconcile[k]) || 0) - (Number(r[k]) || 0)); });
+    writeOps_(now);
+  } catch (err) { log_('digest', 'reset_failed'); }
+  log_('digest', 'sent');
 }
 
 /* =====================================================================
@@ -1019,11 +1214,12 @@ function addKnownId_(regId) {
 }
 function credKey_(regId) { return 'a:' + sha256_(regId); }
 
+// '' = go ahead · 'limited' = over PAY_MAX_PER_REG_PER_HOUR · 'busy' = the lock could not be taken (nothing was counted)
 function payThrottled_(regId) {
   var lock = LockService.getScriptLock();
-  if (!lock.tryLock(3000)) return true;
+  if (!lock.tryLock(3000)) return 'busy';
   try {
-    return !slideOk_(CacheService.getScriptCache(), 'p:' + sha256_(regId), 3600000, CONFIG.PAY_MAX_PER_REG_PER_HOUR, Date.now());
+    return slideOk_(CacheService.getScriptCache(), 'p:' + sha256_(regId), 3600000, CONFIG.PAY_MAX_PER_REG_PER_HOUR, Date.now()) ? '' : 'limited';
   } finally { lock.releaseLock(); }
 }
 
@@ -1238,6 +1434,8 @@ function log_(evt, outcome, counts) {
   var o = { evt: evt, result: outcome };
   if (counts) o.counts = counts;
   console.log(JSON.stringify(o));
+  // Events the owner should hear about in the daily digest are also counted (dailyDigest). Logging itself never fails because of it.
+  if (TRACKED_EVENTS.indexOf(outcome) > -1) { try { bumpEvent_(outcome); } catch (e) { /* counters are best effort */ } }
 }
 function result_(outcome, body) { log_('verify', outcome); return body; }
 function out_(evt, outcome, body) { log_(evt, outcome); return body; }
