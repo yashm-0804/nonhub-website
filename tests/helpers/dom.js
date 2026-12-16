@@ -133,6 +133,7 @@ function loadRegister(opts) {
   Object.keys(VALID).concat("terms").forEach((k) => { els["e-" + k] = fakeEl("e-" + k); els["e-" + k].closest = () => null; });
 
   const posts = [];
+  const created = [];   // every element register.js creates (the pay alert <p> is the first)
   const timers = [];
   const store = {};
   if (opts.session) store.nonhub_reg_session = JSON.stringify(opts.session);
@@ -149,7 +150,7 @@ function loadRegister(opts) {
     document: Object.assign(doc, {
       getElementById: (id) => els[id] || null,
       querySelector: () => null,
-      createElement: (tag) => fakeEl(tag),
+      createElement: (tag) => { const e = fakeEl(tag); created.push(e); return e; },
       createTextNode: (t) => ({ text: t }),
       head: { appendChild() {} }
     }),
@@ -175,7 +176,7 @@ function loadRegister(opts) {
 
   const tick = async () => { for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r)); };
   return {
-    els, form, controls, posts, timers, store, ctx, tick,
+    els, form, controls, posts, timers, store, ctx, tick, payAlert: created.filter((e) => e.id === "p")[0],
     // announce the live count the way main.js does
     count(detail) { doc.fire("nonhub:count", { detail }); },
     async submit() { form.fire("submit", { preventDefault() {} }); await tick(); }

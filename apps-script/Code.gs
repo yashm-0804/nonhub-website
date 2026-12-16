@@ -18,9 +18,11 @@
  *        row edit it in place. Without it, an email that already has an UNPAID row (Pending payment / Payment submitted)
  *        gets a NEW, separate row flagged in Notes ("Same email as NH-xxxxxx — check before verifying"); the existing row
  *        is never touched. Only a Paid / Verified row answers { ok:false, error:'already_registered' }.
- *        (error 'pending_exists' is no longer sent; the browser still understands it.)
+ *        ('pending_exists' is never sent any more; a caller over the mailbox budget gets 'rate_limited'.)
  *   POST {action:"order",   registrationId, token}→ { ok, orderId, amount, currency, keyId }
  *   POST {action:"confirm", registrationId, token, orderId, paymentId, signature} → { ok, status }
+ *        or { ok:true, status:'Payment processing', code:'pending_capture' } when Razorpay has the payment but has not captured it yet
+ *        (the browser shows "confirming"; reconcilePayments finishes it).
  *   POST {action:"utr",     registrationId, token, utr} → { ok, status }
  *
  * Triggers (Triggers → Add): reconcilePayments (time-driven, every 15 min), sendPendingEmails (time-driven, hourly),
@@ -58,10 +60,14 @@ var CONFIG = {
   AUTH_FAIL_MAX_PER_MINUTE: 60,   // fallback only, when the known-ID set is too big for the cache: failed credential checks a minute, all callers
   ORDER_CREATE_MAX_PER_HOUR: 300, // Razorpay orders created an hour, all callers (300 x 24 = 7,200 of the 20,000 daily UrlFetch calls)
   PAY_MAX_PER_REG_PER_HOUR: 20,
-  PENDING_REUSE_MINUTES: 15,      // 'Created at' doubles as "last activity": order_ refreshes it at most once per half of this, so a live checkout stays inside reconcile's age window
+  ACTIVITY_REFRESH_MINUTES: 15,   // 'Created at' doubles as "last activity" (nothing is reused any more): order_ refreshes it at most once per half of this, so a live checkout stays inside reconcile's age window
   RECONCILE_MAX_AGE_HOURS: 48,    // reconcilePayments only polls orders younger than this
+  RECONCILE_LATE_MAX_AGE_DAYS: 7, // unpaid rows holding an order are still checked, at low priority, until this age (a payer can come back to an old checkout)
+  RECONCILE_LATE_PER_RUN: 3,      // ...at most this many of those per run (they come out of the RECONCILE_MAX_PER_RUN budget)
   RECONCILE_VERIFIED_MAX_AGE_DAYS: 30, // ...except Verified (paid by UPI) rows that hold an order: a late Razorpay payment on one is a double payment, so they are watched longer
-  RECONCILE_MAX_PER_RUN: 40,      // ...and makes at most this many Razorpay calls per run
+  RECONCILE_MAX_PER_RUN: 40,      // ...and makes at most this many Razorpay calls per run: the newest (MAX - ROBIN) rows, plus ROBIN rows rotating through the rest
+  RECONCILE_ROBIN_PER_RUN: 10,    // slots per run that go round-robin to older rows, so a rush of new rows never starves them
+  AUTHORIZED_FLAG_MINUTES: 30,    // a payment still 'authorized' (not captured) this long after it was made gets a Notes flag: Razorpay capture is not Automatic
   SEND_CONFIRMATION_EMAIL: true,  // emails the person when their seat is confirmed
   EMAIL_MAX_PER_RUN: 25,          // confirmation e-mails sent per onSheetEdit / sendPendingEmails run (the rest wait for the next run)
   BACKUP_KEEP: 7,                 // dailyBackup keeps this many "Backup yyyy-MM-dd" tabs
@@ -69,7 +75,7 @@ var CONFIG = {
 };
 
 // Column order of the Registrations tab (setupSheet writes these headers; writes find columns by exact name).
-var VERSION = '2026-12-16.r4';   // shown by GET ?action=count so the owner can see which Code.gs is live
+var VERSION = '2026-12-16.r5';   // shown by GET ?action=count so the owner can see which Code.gs is live
 
 var COLUMNS = [
   'Registration ID', 'Created at', 'Status', 'Full name', 'Email', 'WhatsApp phone',
@@ -81,7 +87,7 @@ var COLUMNS = [
 var LEGACY_HEADERS = { 'timestamp': 'Created at', 'name': 'Full name', 'phone': 'WhatsApp phone' };
 // No whitespace, comma, semicolon, quote or angle bracket anywhere: the address goes straight into MailApp's `to`.
 // The first character cannot be = + - (a formula-like start: never a real mailbox, and the cell would need escaping).
-var EMAIL_RE = /^[^\s@,;<>"=+\-][^\s@,;<>"]*@[^\s@,;<>"]+\.[^\s@,;<>"]{2,}$/;
+var EMAIL_RE = /^(?=[\x21-\x7E]+$)[^\s@,;<>"=+\-][^\s@,;<>"]*@[^\s@,;<>"]+\.[^\s@,;<>"]{2,}$/;   // printable ASCII only: MailApp can reject other characters, and the row would be retried every hour for ever
 var HOUR_MS = 3600000;
 var CRED_CACHE_SECONDS = 21600;   // 6 h, the longest CacheService keeps anything
 var IDS_KEY = 'ids';              // cache: every Registration ID, " NH-AAAAAA NH-BBBBBB " ('*' = too many to cache)
@@ -309,14 +315,17 @@ function register_(d) {
     CacheService.getScriptCache().put(credKey_(regId), sha256_(token), CRED_CACHE_SECONDS);   // keeps authed_ in step with the rotated token
     addKnownId_(regId);
     wrote = ownRow < 0;   // a brand-new row; the owner editing their own row is free
-    return out_('register', ownRow < 0 ? 'created' : 'updated', {
+    var body = {
       ok: true,
       registrationId: regId,
       token: token,
       amount: CONFIG.FEE_INR,
       razorpay: hasRazorpay_(),
       upi: !!CONFIG.ENABLE_UPI
-    });
+    };
+    // No "same email" signal in the reply: it would tell anyone whether an email has an unpaid registration
+    // (r5 review CR-1). The pay step shows a generic "registered before? check your status" hint to everyone.
+    return out_('register', ownRow < 0 ? 'created' : 'updated', body);
   });
   if (wrote) emailHit_('r', key);
   return res;
@@ -336,7 +345,8 @@ function validate_(d) {
 
   f.email = str('email', 254);
   if (f.email !== null) f.email = f.email.toLowerCase();
-  if (f.email === null || !EMAIL_RE.test(f.email)) errors.email = 'Enter a valid email address.';
+  if (f.email !== null && /[^\x00-\x7F]/.test(f.email)) errors.email = 'Use an email address with plain English letters, digits and symbols only (no accented or other characters).';
+  else if (f.email === null || !EMAIL_RE.test(f.email)) errors.email = 'Enter a valid email address.';
 
   var digits = typeof d.phone === 'string' ? d.phone.replace(/\D/g, '') : '';
   if (digits.length === 12 && digits.indexOf('91') === 0) digits = digits.slice(2);
@@ -383,6 +393,9 @@ function order_(d) {
     if (inList_(st, ['Paid', 'Verified'])) return out_('order', 'already_paid', { ok: true, status: st, paid: true });
     if (st !== 'Pending payment') return out_('order', 'bad_status', { ok: false, error: 'not_payable' });
     if (CONFIG.SEAT_LIMIT > 0 && heldSeats_(t) >= CONFIG.SEAT_LIMIT) return out_('order', 'full', { ok: false, error: 'full' });
+    // Another row with this mailbox is already Paid / Verified: one person, one seat. Refused before any order is made or reused
+    // (but an order that Razorpay already shows as paid is still applied below: that money has been taken).
+    var twinOf = paidTwin_(t, i);
 
     var keys = rzpKeys_();
     var existing = t.get(i, 'Razorpay order ID');
@@ -403,13 +416,16 @@ function order_(d) {
         var res = applyPayment_(t, i, String(got.payment.id));
         return out_('order', 'paid_found', res === 'paid' ? { ok: true, status: 'Paid', paid: true } : { ok: false, error: 'not_payable' });
       }
+      if (twinOf) return out_('order', 'twin_paid', { ok: false, error: 'already_registered' });
       if (o.status !== 'created' && o.status !== 'attempted') return out_('order', 'order_state', { ok: false, error: 'payment_error' });
       // Activity marker: keeps this row "recent" while the person pays. Written at most once per half reuse window, so
       // polling this route cannot extend a hold (it costs a sheet write too); a real payer still always stays inside the window.
       var idleMs = Date.now() - stampMs_(t.get(i, 'Created at'));
-      if (isNaN(idleMs) || idleMs >= CONFIG.PENDING_REUSE_MINUTES * 30000) t.update(i, { 'Created at': stamp_() });
+      if (isNaN(idleMs) || idleMs >= CONFIG.ACTIVITY_REFRESH_MINUTES * 30000) t.update(i, { 'Created at': stamp_() });
       return out_('order', 'reused', { ok: true, orderId: existing, amount: o.amount, currency: 'INR', keyId: keys.id });
     }
+
+    if (twinOf) return out_('order', 'twin_paid', { ok: false, error: 'already_registered' });
 
     // All callers together may create at most ORDER_CREATE_MAX_PER_HOUR orders an hour (UrlFetch quota). Reusing an
     // order, the normal case, costs nothing here. The lock is held, so the counter needs none of its own.
@@ -456,7 +472,11 @@ function flagOffAmount_(t, i, p) {
 //     secret) must match. A signature only proves Razorpay's checkout issued it: with auto-capture off the payment can be merely
 //     'authorized' (money not taken), so
 //  2. Razorpay is asked for the order's payments and the signed payment must be 'captured' for the full fee (same rule as reconcile).
-//     If Razorpay cannot be reached, or the payment is not captured yet, nothing is written: reconcilePayments applies it later.
+//     A payment that is still 'authorized' (capture lags, or capture is manual) is looked at again up to CONFIRM_CAPTURE_RETRIES
+//     times, CONFIRM_CAPTURE_WAIT_MS apart, with no lock held. If it stays authorized the payer is NOT shown an error: the payment ID
+//     is stored on the row and the answer is { ok:true, status:'Payment processing', code:'pending_capture' }; reconcilePayments
+//     marks the row Paid when Razorpay captures it (and flags it for the owner if that takes more than AUTHORIZED_FLAG_MINUTES).
+//     If Razorpay cannot be reached, or there is no such payment, nothing is written: reconcilePayments applies it later.
 //  3. under the lock the row is found again by ID and the payment applied (applyPayment_). The e-mail goes out after the lock.
 // A signed payment for a row that is already Paid / Verified is never an error for the payer, but if it is a different payment
 // than the one on record the row gets a refund flag (applyPayment_).
@@ -483,12 +503,20 @@ function confirm_(d) {
 
   var got = null;
   try { got = fetchCaptured_(orderId); } catch (err) { got = null; }   // no lock held
+  var waits = 0;
+  while (!settled && waits < CONFIRM_CAPTURE_RETRIES && got && !(got.payment && String(got.payment.id) === paymentId) &&
+         got.authorized && String(got.authorized.id) === paymentId) {
+    Utilities.sleep(CONFIRM_CAPTURE_WAIT_MS);   // outside the script lock: only this request waits
+    waits++;
+    try { got = fetchCaptured_(orderId); } catch (err2) { got = null; }
+  }
   if (!got) {
     log_('confirm', 'razorpay_unreachable');
     return settled ? { ok: true, status: st0 } : { ok: false, error: 'not_verified' };
   }
   if (!got.payment || String(got.payment.id) !== paymentId) {
     if (settled) return out_('confirm', 'already_paid', { ok: true, status: st0 });
+    if (got.authorized && String(got.authorized.id) === paymentId) return pendingCapture_(a.regId, orderId, paymentId);
     if (got.off) withLock_(function () {   // captured, but not for the fee: flag it for the owner, never mark Paid
       var t = table_(), i = t.find('Registration ID', a.regId);
       if (i >= 0 && t.get(i, 'Razorpay order ID') === orderId) flagOffAmount_(t, i, got.off);
@@ -506,6 +534,28 @@ function confirm_(d) {
     if (now === 'Paid' || now === 'Verified') return out_('confirm', 'already_paid', { ok: true, status: now });
     return out_('confirm', 'not_payable', { ok: false, error: 'not_payable' });
   });
+}
+
+var CONFIRM_CAPTURE_RETRIES = 2;
+var CONFIRM_CAPTURE_WAIT_MS = 2000;
+
+// The signed payment exists at Razorpay but is only 'authorized'. Keep its ID on the row (no status change, no e-mail) and tell the
+// payer it is being confirmed. Never an error: the money is held at Razorpay, and reconcilePayments finishes the job.
+function pendingCapture_(regId, orderId, paymentId) {
+  var r = withLock_(function () {
+    var t = table_(), i = t.find('Registration ID', regId);
+    if (i < 0 || t.get(i, 'Razorpay order ID') !== orderId) return false;
+    if (!inList_(t.get(i, 'Status'), ['Pending payment', 'Payment submitted'])) return false;
+    if (!t.get(i, 'Razorpay payment ID')) t.update(i, { 'Razorpay payment ID': paymentId });
+    return true;
+  });
+  if (r === true) return out_('confirm', 'pending_capture', { ok: true, status: 'Payment processing', code: 'pending_capture', registrationId: regId });
+  if (r === false) {   // the row changed under us (paid meanwhile, rejected, moved): answer from what it is now
+    var t2 = table_(), i2 = t2.find('Registration ID', regId), now = i2 < 0 ? '' : canonStatus_(t2.get(i2, 'Status'));
+    if (now === 'Paid' || now === 'Verified') return out_('confirm', 'already_paid', { ok: true, status: now });
+    return out_('confirm', 'not_payable', { ok: false, error: 'not_payable' });
+  }
+  return out_('confirm', 'busy', { ok: false, error: 'busy' });   // lock not available: nothing written, the browser may retry
 }
 
 // Manual UPI: the person pays the UPI ID / QR, then sends the transaction ID (UTR).
@@ -527,11 +577,32 @@ function utr_(d) {
     var st = t.get(i, 'Status');
     if (inList_(st, ['Paid', 'Verified'])) return out_('utr', 'already_paid', { ok: true, status: st });
     if (st !== 'Pending payment' && st !== 'Payment submitted') return out_('utr', 'bad_status', { ok: false, error: 'not_payable' });
-    var used = t.find('UPI transaction ID (UTR)', utr);
-    if (used >= 0 && used !== i) return out_('utr', 'utr_reused', { ok: false, error: 'utr_used' });
+    if (paidTwin_(t, i)) return out_('utr', 'twin_paid', { ok: false, error: 'already_registered' });   // one person, one seat
     if (st === 'Pending payment' && CONFIG.SEAT_LIMIT > 0 && heldSeats_(t) >= CONFIG.SEAT_LIMIT) return out_('utr', 'full', { ok: false, error: 'full' });
-    if (setStatus_(t, i, 'Payment submitted', { 'Payment method': 'UPI', 'UPI transaction ID (UTR)': utr }) < 0) {
-      return out_('utr', 'bad_status', { ok: false, error: 'not_payable' });
+    // Someone else's row already carries this UTR (a shared screenshot, a typo, or a squatter). The real payer must not be blocked:
+    // this row is accepted as 'Payment submitted' too, and BOTH rows get a Notes flag so the owner checks the bank record.
+    // The same row sending the same UTR again is not a collision (idempotent).
+    var others = [];
+    for (var k = 0; k < t.rows.length; k++) {
+      if (k !== i && t.get(k, 'UPI transaction ID (UTR)').replace(/\s+/g, '').toUpperCase() === utr) others.push(k);
+    }
+    var mine = t.get(i, 'Registration ID');
+    var extra = { 'Payment method': 'UPI', 'UPI transaction ID (UTR)': utr };
+    if (others.length) {
+      var ids = others.map(function (k) { return t.get(k, 'Registration ID') || 'a legacy row'; });
+      var prev = t.get(i, 'Notes'), line = 'UTR also claimed by ' + ids.slice(0, 3).join(', ') + ' — check bank record';
+      if (prev.indexOf(line) < 0) extra['Notes'] = (prev ? prev + '; ' : '') + line;
+    }
+    var j = setStatus_(t, i, 'Payment submitted', extra);
+    if (j < 0) return out_('utr', 'bad_status', { ok: false, error: 'not_payable' });
+    if (others.length) {
+      others.forEach(function (k) {
+        var oid = t.get(k, 'Registration ID');
+        if (!oid) return;   // a migrated legacy row has no ID to write against
+        var row = t.find('Registration ID', oid);   // re-find: setStatus_ may have moved rows
+        if (row >= 0 && row !== j) noteOnce_(t, row, 'UTR also claimed by ' + mine, 'UTR also claimed by ' + mine + ' — check bank record');
+      });
+      log_('utr', 'utr_claimed_twice');
     }
     return out_('utr', 'submitted', { ok: true, status: 'Payment submitted', registrationId: a.regId });
   });
@@ -598,13 +669,13 @@ function applyPayment_(t, i, paymentId) {
   return 'needs_review';
 }
 
-// Which rows reconcilePayments polls this run, at most RECONCILE_MAX_PER_RUN. Half the slots go to the newest activity
-// (a person who has just paid is found in the next run), the rest rotate round-robin through everything else from a cursor
-// kept in Script Properties, so every candidate is reached within a few runs however many rows are kept warm.
-function pickBatch_(all) {
-  var cap = CONFIG.RECONCILE_MAX_PER_RUN;
+// Which rows reconcilePayments polls this run, at most RECONCILE_MAX_PER_RUN. Most slots (MAX - ROBIN, 30 of 40) go to the newest
+// activity (a person who has just paid is found in the next run, even in a rush), the other RECONCILE_ROBIN_PER_RUN (10) rotate
+// round-robin through everything else from a cursor kept in Script Properties, so older rows are never starved.
+function pickBatch_(all, capOverride) {
+  var cap = capOverride || CONFIG.RECONCILE_MAX_PER_RUN;
   if (all.length <= cap) return all;
-  var freshN = Math.ceil(cap / 2);
+  var freshN = Math.max(1, cap - Math.max(0, CONFIG.RECONCILE_ROBIN_PER_RUN));
   var fresh = all.slice().sort(function (a, b) { return a.ts < b.ts ? 1 : (a.ts > b.ts ? -1 : 0); }).slice(0, freshN);
   var taken = {};
   fresh.forEach(function (r) { taken[r.regId] = true; });
@@ -619,25 +690,38 @@ function pickBatch_(all) {
   return fresh.concat(rest);
 }
 
+// Up to RECONCILE_LATE_PER_RUN of the rows older than RECONCILE_MAX_AGE_HOURS, rotating from a cursor of their own.
+function pickLate_(late) {
+  var n = Math.min(late.length, Math.max(0, CONFIG.RECONCILE_LATE_PER_RUN));
+  if (!n) return [];
+  var props = PropertiesService.getScriptProperties();
+  var cursor = props.getProperty('RECONCILE_LATE_CURSOR') || '', cur = -1;
+  late.forEach(function (r, k) { if (r.regId === cursor) cur = k; });
+  var order = late.slice(cur + 1).concat(late.slice(0, cur + 1)).slice(0, n);
+  props.setProperty('RECONCILE_LATE_CURSOR', order[order.length - 1].regId);
+  return order;
+}
+
 /**
  * Time-driven safety net (Triggers → Add → reconcilePayments, Time-driven, every 15 minutes).
  * Someone can pay and close the tab before the page confirms. This asks Razorpay about the stored order of every
  * recent row and applies a captured, full-fee payment. Pending rows are marked Paid; Rejected/Cancelled rows
  * only get a review note.
- * Bounded: orders younger than RECONCILE_MAX_AGE_HOURS, at most RECONCILE_MAX_PER_RUN Razorpay calls per run.
+ * Bounded: orders younger than RECONCILE_MAX_AGE_HOURS (plus a few per run, rotating, up to RECONCILE_LATE_MAX_AGE_DAYS), at most RECONCILE_MAX_PER_RUN Razorpay calls per run.
  * The script lock is held only to read the Sheet and to write, never during a Razorpay call, and every row is
  * re-found by its Registration ID before it is written. One failing row never stops the others.
  */
 function reconcilePayments() {
   if (!hasRazorpay_()) return;
-  var counts = { candidates: 0, too_old: 0, deferred: 0, paid: 0, already_paid: 0, needs_review: 0, none: 0, changed: 0, gone: 0, errors: 0, busy: 0 };
+  var counts = { candidates: 0, too_old: 0, deferred: 0, paid: 0, already_paid: 0, needs_review: 0, none: 0, authorized: 0, authorized_stuck: 0, changed: 0, gone: 0, errors: 0, busy: 0 };
 
   var list;
   try {
     list = withLock_(function () {
       var t = table_(), now = Date.now(), maxAge = CONFIG.RECONCILE_MAX_AGE_HOURS * HOUR_MS;
       var verifiedMaxAge = Math.max(maxAge, CONFIG.RECONCILE_VERIFIED_MAX_AGE_DAYS * 24 * HOUR_MS);
-      var pend = [], dead = [];
+      var pend = [], dead = [], late = [];
+      var lateMaxAge = Math.max(maxAge, CONFIG.RECONCILE_LATE_MAX_AGE_DAYS * 24 * HOUR_MS);
       for (var i = 0; i < t.rows.length; i++) {
         var orderId = t.get(i, 'Razorpay order ID');
         if (!/^order_[A-Za-z0-9]+$/.test(orderId) || !t.get(i, 'Registration ID')) continue;
@@ -651,13 +735,20 @@ function reconcilePayments() {
         var notes = t.get(i, 'Notes');
         if (isDead && (notes.indexOf('needs refund/review') > -1 || notes.indexOf('Second payment') > -1)) continue;   // already flagged
         var ts = stampMs_(t.get(i, 'Created at'));
-        if (now - ts > (st === 'Verified' ? verifiedMaxAge : maxAge)) { counts.too_old++; continue; }   // an unreadable stamp is NOT skipped
+        if (now - ts > (st === 'Verified' ? verifiedMaxAge : maxAge)) {   // an unreadable stamp is NOT skipped
+          // An unpaid row that holds an order is still worth a glance for a week: Razorpay orders do not expire.
+          if (isPend && now - ts <= lateMaxAge) late.push({ regId: t.get(i, 'Registration ID'), orderId: orderId, ts: ts });
+          else counts.too_old++;
+          continue;
+        }
         (isPend ? pend : dead).push({ regId: t.get(i, 'Registration ID'), orderId: orderId, ts: isNaN(ts) ? Infinity : ts });
       }
       var all = pend.concat(dead);
-      counts.candidates = all.length;
-      var batch = pickBatch_(all);
-      counts.deferred = all.length - batch.length;
+      counts.candidates = all.length + late.length;
+      var lateBatch = pickLate_(late);
+      var batch = pickBatch_(all, CONFIG.RECONCILE_MAX_PER_RUN - lateBatch.length).concat(lateBatch);
+      counts.late = lateBatch.length;
+      counts.deferred = all.length + late.length - batch.length;
       return batch;
     });
   } catch (err) {
@@ -685,6 +776,20 @@ function reconcilePayments() {
           if (i >= 0 && t.get(i, 'Razorpay order ID') === c.orderId) flagOffAmount_(t, i, got.off);
         });
       } catch (err) { counts.errors++; }
+      continue;
+    }
+    if (!got.payment && got.authorized) {   // Razorpay holds the money but has not captured it: counted apart from "no payment"
+      counts.authorized++;
+      var madeMs = Number(got.authorized.created_at) * 1000;
+      if (madeMs && Date.now() - madeMs > CONFIG.AUTHORIZED_FLAG_MINUTES * 60000) {
+        counts.authorized_stuck++;
+        try {
+          withLock_(function () {
+            var t = table_(), i = t.find('Registration ID', c.regId);
+            if (i >= 0 && t.get(i, 'Razorpay order ID') === c.orderId && noteOnce_(t, i, 'Authorized, not captured', 'Authorized, not captured — check Razorpay capture settings')) log_('payment', 'authorized_stuck');
+          });
+        } catch (err) { counts.errors++; }
+      }
       continue;
     }
     if (!got.payment) { counts.none++; continue; }
@@ -987,6 +1092,7 @@ function bumpEvent_(name) {
 function noteReconcile_(c) {
   try {
     var o = readOps_(), r = o.reconcile;
+    r.authorized = c.authorized || 0; r.authorized_stuck = c.authorized_stuck || 0;   // a snapshot of the latest run, not a running total
     r.runs++; r.paid += c.paid || 0; r.needs_review += c.needs_review || 0; r.errors += c.errors || 0; r.aborted += c.aborted || 0; r.last = stamp_();
     writeOps_(o);
   } catch (e) { /* the digest is a convenience: never break a payment run for it */ }
@@ -1032,6 +1138,7 @@ function dailyDigest() {
   else if (!r.runs) { attention = true; lines.push('Razorpay: reconcilePayments has NOT run since the last digest. Check its trigger.'); }
   else {
     if (r.errors || r.aborted) attention = true;
+    if (r.authorized) { if (r.authorized_stuck) attention = true; lines.push('Authorized but not captured: ' + r.authorized + ' now, ' + (r.authorized_stuck || 0) + ' over ' + CONFIG.AUTHORIZED_FLAG_MINUTES + ' minutes. Razorpay capture must be Automatic (Settings, Payment capture).'); }
     lines.push('Razorpay checks since the last digest: ' + r.runs + ' runs, ' + r.paid + ' paid, ' + r.needs_review + ' needs review, ' + r.errors + ' errors, ' + r.aborted + ' stopped early (last run ' + r.last + ').');
   }
   var quota = Math.max(0, MailApp.getRemainingDailyQuota());
@@ -1334,20 +1441,22 @@ function rzp_(method, path, payload) {
 }
 
 // Asks Razorpay for the payments on an order. null = the call failed (never assume "unpaid" from that).
-// Otherwise { payment } is the captured payment for the full fee (or null when there is none); `gone: true` when
-// Razorpay says (4xx) that the order does not exist for the current keys.
+// Otherwise { payment } is the captured payment for the full fee (or null when there is none), `off` a captured payment for
+// another amount, and `authorized` a payment for the full fee that Razorpay holds but has not captured. A 4xx (the order does not
+// exist for the current keys) is an answer, not an outage: { payment: null }.
 function fetchCaptured_(orderId) {
   var res = rzp_('get', '/v1/orders/' + encodeURIComponent(orderId) + '/payments');
-  if (!res && rzpGone_()) return { payment: null, gone: true };   // 4xx: not an order of these keys, which is an answer, not an outage
+  if (!res && rzpGone_()) return { payment: null };   // 4xx: not an order of these keys, which is an answer, not an outage
   if (!res || !res.items) return null;
-  var off = null;
+  var off = null, authorized = null;
   for (var k = 0; k < res.items.length; k++) {
     var p = res.items[k];
+    if (p && p.status === 'authorized' && p.order_id === orderId && /^pay_[A-Za-z0-9]+$/.test(String(p.id)) && Number(p.amount) === CONFIG.FEE_INR * 100) { authorized = authorized || p; continue; }
     if (!(p && p.status === 'captured' && p.order_id === orderId && /^pay_[A-Za-z0-9]+$/.test(String(p.id)))) continue;
     if (Number(p.amount) === CONFIG.FEE_INR * 100) return { payment: p };
     off = off || p;   // captured, but not for the fee: never makes a row Paid, only gets flagged (flagOffAmount_)
   }
-  return { payment: null, off: off };
+  return { payment: null, off: off, authorized: authorized };
 }
 
 // Hex SHA-256, so cache keys and stored tokens never hold the raw value.

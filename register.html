@@ -136,12 +136,13 @@
             <label class="check-line"><input type="checkbox" name="terms" required aria-describedby="e-terms" /><span>My details are correct, and I agree to the terms and refund policy.</span></label>
             <p class="field__err" id="e-terms"></p>
           </div>
-          <button class="btn btn--lime reg__submit" type="submit" id="regSubmit">Register and pay <span data-config="event.fee">₹499</span> <span class="btn__arrow" aria-hidden="true">→</span></button>
+          <button class="btn btn--lime reg__submit" type="submit" id="regSubmit"><span class="btn__label">Register and pay <span data-config="event.fee">₹499</span></span><span class="btn__sending">Sending…</span> <span class="btn__arrow" aria-hidden="true">→</span></button>
         </form>
 
         <!-- ============ Payment ============ -->
         <div class="reg__pay" id="payStep" hidden>
           <h2 class="reg__h">Pay to confirm your place</h2>
+          <p class="field__hint">Registered with this email before? <a href="registered.html#lookup">Check your status</a> first, so you don't pay twice.</p>
           <dl class="reg__summary">
             <div><dt>Registration ID</dt><dd id="payRef">—</dd></div>
             <div><dt>Name</dt><dd id="payName">—</dd></div>
@@ -152,7 +153,7 @@
           <div class="pay-opt" id="payOnline" hidden>
             <h3>Pay online</h3>
             <p>Instant confirmation. Payments are handled by Razorpay; your payment details never reach us.</p>
-            <button class="btn btn--lime" type="button" id="payBtn">Pay <span id="payBtnAmount">₹499</span> <span class="btn__arrow" aria-hidden="true">→</span></button>
+            <button class="btn btn--lime" type="button" id="payBtn"><span class="btn__label">Pay <span id="payBtnAmount">₹499</span></span><span class="btn__sending">Sending…</span> <span class="btn__arrow" aria-hidden="true">→</span></button>
           </div>
 
           <div class="pay-opt" id="payUpi" hidden>
@@ -173,7 +174,7 @@
               <label for="f-utr">UPI transaction ID (UTR)</label>
               <div class="utr__row">
                 <input id="f-utr" name="utr" type="text" inputmode="numeric" autocomplete="off" maxlength="30" required aria-describedby="e-utr" />
-                <button class="btn btn--lime" type="submit" id="utrBtn">I've paid</button>
+                <button class="btn btn--lime" type="submit" id="utrBtn"><span class="btn__label">I've paid</span><span class="btn__sending">Sending…</span></button>
               </div>
               <p class="field__err" id="e-utr"></p>
               <p class="field__hint">We match this ID with our bank record, usually within 24 hours, and email you when your place is confirmed.</p>

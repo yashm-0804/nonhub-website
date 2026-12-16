@@ -256,7 +256,7 @@ test("R3-7 order: re-calling order refreshes 'Created at' at most once per half 
   const go = () => g.post({ action: "order", registrationId: r.registrationId, token: r.token }).body;
   go();
   const t0 = row(g, 0)["Created at"];
-  const win = g.ctx.CONFIG.PENDING_REUSE_MINUTES * MIN;
+  const win = g.ctx.CONFIG.ACTIVITY_REFRESH_MINUTES * MIN;
   for (let i = 0; i < 5; i++) { g.state.now += Math.floor(win / 20); assert.equal(go().ok, true); }   // 5 calls inside a quarter window
   assert.equal(row(g, 0)["Created at"], t0, "no write inside the half window");
   g.state.now += win / 2;

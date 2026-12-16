@@ -280,7 +280,7 @@ test("dailyDigest: legacy rows without an ID are listed as 'row N'; a long list 
 
 test("version is r4 and the two new triggers are documented at the top of Code.gs", () => {
   const { g } = setup();
-  assert.equal(g.ctx.VERSION, "2026-12-16.r4");
+  assert.equal(g.ctx.VERSION, "2026-12-16.r5");
   assert.match(g.source, /dailyBackup \(time-driven/);
   assert.match(g.source, /dailyDigest \(time-driven/);
 });

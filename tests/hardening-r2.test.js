@@ -289,11 +289,11 @@ test("F4 reconcile: the script lock is NOT held while talking to Razorpay", () =
   assert.equal(row(g, 0)["Status"], "Paid");
 });
 
-test("F4 reconcile: only orders younger than RECONCILE_MAX_AGE_HOURS are polled", () => {
+test("F4 reconcile: only orders younger than RECONCILE_LATE_MAX_AGE_DAYS (7) are polled; between 48 h and 7 days only as 'late' (R5)", () => {
   const { g, rz } = setup();
   const [a, b] = pendingWithOrders(g, rz, 2);
   assert.equal(g.ctx.CONFIG.RECONCILE_MAX_AGE_HOURS, 48);
-  setCell(g, 0, "Created at", IST(g.state.now - 49 * HOUR));
+  setCell(g, 0, "Created at", IST(g.state.now - 8 * 24 * HOUR));
   setCell(g, 1, "Created at", IST(g.state.now - 47 * HOUR));
   rz.capture(a.orderId, "pay_OLD123456789"); rz.capture(b.orderId, "pay_NEW123456789");
   rz.gets.length = 0;

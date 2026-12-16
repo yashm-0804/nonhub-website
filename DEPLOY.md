@@ -2,6 +2,22 @@
 
 Two things go live separately: the **site** (Netlify, from this repo) and the **backend** (`apps-script/Code.gs`, pasted into Google Apps Script). Neither is deployed by the other.
 
+## 0. Staging first, and the order of a release
+
+**Staging environment (do this once, then use it before every backend release):**
+1. Make a second Google Sheet ("NON HUB staging") with its own Apps Script project: paste `Code.gs`, run `setupSheet`, deploy as a Web app (Execute as: Me, Anyone). Its `/exec` URL is the staging endpoint.
+2. Razorpay **Test** keys only, in that project's Script properties (`RZP_KEY_ID`, `RZP_KEY_SECRET`). Check Dashboard → Account & Settings → Payment capture is **Automatic** in Test mode.
+3. Add the five triggers to the staging project (README, section 2), then run `dailyBackup` and `dailyDigest` once from the editor and accept the authorisation prompt. Check the digest mail arrives and a hidden `Backup yyyy-MM-dd` tab exists.
+4. Point a local copy of `assets/js/config.js` (`counterEndpoint`) at the staging URL, **do not commit it**, and run `node tools/dev-server.js` or a Netlify deploy preview. Walk the flow: register; register again with the same email (the second must succeed, Notes `Same email as NH-…`); pay with a Razorpay test card (row Paid, email arrives); send a UTR; `GET <staging>?action=count` shows the expected `version`.
+
+**Release order (the site and the backend that it needs go together):**
+1. Staging passes (above).
+2. **Backend first, then site, back to back, in one sitting.** The new page tolerates the old backend and the new backend tolerates the old page, but a long gap is where surprises hide. Do not leave unreleased edits in the Apps Script editor (the triggers run the editor's code).
+3. Paste `Code.gs` into the live script → **run `setupSheet`** (it is safe to repeat and changes nothing when the columns are right; run it before deploying so the Sheet matches the code, and run it again if you forgot) → **Deploy → Manage deployments → Edit → New version** (section 1) → check `?action=count` shows the new `version`.
+4. Merge the site change to `main` (Netlify publishes after the tests pass).
+5. Add or check the five triggers on the live project (section 1, step 5), then do the launch checklist (section 4).
+
+
 ## 1. How a change reaches production
 
 ### Site (Netlify)
@@ -19,7 +35,7 @@ Code.gs is **not** deployed by git. After the site change that depends on it is 
 2. **Deploy -> Manage deployments -> pencil (Edit) on the existing web-app deployment -> Version: New version.** Edit the existing deployment; do not create a new deployment, because that changes the `/exec` URL that `assets/js/config.js` points at.
 3. In the **version description** write the git commit: `git <short-sha> <date> <one-line summary>` (get it with `git rev-parse --short HEAD`). This is the only record of which commit is live.
 4. Click Deploy. Check `GET <exec-url>?action=count` returns `{"ok":true,"count":N}`.
-5. Triggers (`reconcilePayments`, `onSheetEdit`): the trigger dialog's "which deployment should run" can default to **Head**, the editor's saved code, not the pinned version. After step 1 the triggers already run the new code, before step 2 the web app does not. Do steps 1 and 2 back to back, and never leave unreleased edits in the editor.
+5. Triggers (`onSheetEdit`, `reconcilePayments` every 15 min, `sendPendingEmails` hourly, `dailyBackup` 2am to 3am, `dailyDigest` 8am to 9am; all need *Failure notification: Notify me immediately*): the trigger dialog's "which deployment should run" can default to **Head**, the editor's saved code, not the pinned version. After step 1 the triggers already run the new code, before step 2 the web app does not. Do steps 1 and 2 back to back, and never leave unreleased edits in the editor.
 
 ## 2. How to roll back
 
@@ -38,7 +54,9 @@ Alternative: `git revert <sha>` on a branch, merge through CI.
 1. Apps Script -> **Deploy -> Manage deployments -> Edit** on the web-app deployment.
 2. In **Version**, pick the previous version (find it by the commit in its description) -> Deploy. The `/exec` URL does not change.
 3. Paste the matching old `Code.gs` back into the editor too (`git show <old-sha>:apps-script/Code.gs`), so the triggers (which may run Head) match the pinned version. Record the rollback in a new version description if you create one.
-4. Check `?action=count`. Data in the Sheet is not rolled back by this; fix rows by hand if the bad version wrote them.
+4. Check `?action=count` (the `version` should be the old one). Data in the Sheet is not rolled back by this; fix rows by hand if the bad version wrote them. The Registrations layout has not changed since r2, so an older `Code.gs` reads the same Sheet.
+5. Leftovers a rollback does not remove: hidden `Backup yyyy-MM-dd` tabs (harmless; delete by hand), the Script Property `OPS_STATE` (counters only), and the triggers for functions the old version does not have (`dailyBackup`, `dailyDigest`: delete those two triggers or the trigger-failure e-mails will start).
+6. To restore data after a bad edit, unhide the newest `Backup …` tab and copy its rows back into **Registrations**.
 
 Apps Script keeps at most 200 versions per project; delete old ones if you hit the cap.
 
@@ -53,7 +71,16 @@ These are repository settings; nothing in this repo changes them. (Settings -> .
 
 Also in Netlify (Site configuration -> Build & deploy): leave "Build settings" blank so `netlify.toml` is the single source of truth, and keep deploy notifications on so a failed gate is visible.
 
-## 4. Known limits
+## 4. Launch checklist (payments)
+
+- [ ] Razorpay Dashboard → Account & Settings → **Payment capture = Automatic**, checked in **Live** mode as well as Test (they are separate). With Manual capture payments stay *authorized* and nobody gets a seat.
+- [ ] Live keys are in the **live** Apps Script project's Script properties only (never in the repo, `config.js` or the staging project).
+- [ ] The five triggers exist on the live project and failure notifications are on.
+- [ ] One real ₹ payment end to end: row **Paid**, the confirmation email arrives, then the next morning's digest shows it. Refund that payment and delete the test rows.
+- [ ] `?action=count` on the live URL shows the expected `version`.
+- [ ] `config.js` `upiId` is the right account (it decides where money goes).
+
+## 5. Known limits
 
 - Nothing stops a bypassed or admin push to `main` until branch protection (3.1) is on; the Netlify test gate only checks the tests, not who pushed.
 - Changing `upiId` or `upiQr` in `assets/js/config.js` changes where money goes. Review any diff touching it with extra care.

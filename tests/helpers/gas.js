@@ -34,6 +34,7 @@ function loadGas(opts) {
     uuid: 0,
     flushes: 0,
     lockHeld: false,
+    sleeps: [],              // every Utilities.sleep(ms): { ms, lockHeld }
     events: []       // ordered "flush" / "release" / "acquire" markers, for lock-ordering tests
   };
 
@@ -196,6 +197,7 @@ function loadGas(opts) {
       computeHmacSha256Signature(value, key) {
         return signed(crypto.createHmac("sha256", String(key)).update(String(value), "utf8").digest());
       },
+      sleep(ms) { state.sleeps.push({ ms, lockHeld: state.lockHeld }); state.now += ms; },
       base64Encode(s) { return Buffer.from(String(s), "utf8").toString("base64"); },
       getUuid() { state.uuid++; return "uuid-" + state.uuid + "-" + crypto.randomBytes(4).toString("hex"); },
       // Asia/Kolkata wall-clock time of the fake clock (state.now), as "yyyy-MM-dd HH:mm:ss".

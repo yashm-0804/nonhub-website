@@ -136,7 +136,7 @@ test("register: a confirmed email cannot register twice", () => {
 test("register: a second registration for the same email without the token makes a separate flagged row; with the token it edits in place", () => {
   const g = fresh();
   const first = reg(g).body;
-  g.state.now += (g.ctx.CONFIG.PENDING_REUSE_MINUTES + 1) * 60 * 1000;
+  g.state.now += (g.ctx.CONFIG.ACTIVITY_REFRESH_MINUTES + 1) * 60 * 1000;
   const second = reg(g, { college: "IIT Bombay" }).body;
   assert.notEqual(second.registrationId, first.registrationId);
   assert.equal(g.state.values.length, 3, "two rows");
@@ -319,12 +319,19 @@ test("utr: a valid transaction ID holds the seat as 'Payment submitted' (not cou
   assert.equal(g.call({ action: "count" }).body.count, 0);
 });
 
-test("utr: the same transaction ID cannot be used for two registrations", () => {
+test("utr: the same transaction ID on a second registration is accepted and BOTH rows are flagged (R5: a squatter cannot block the real payer)", () => {
   const g = fresh();
   const a = reg(g, { email: "a@x.edu" }).body;
   const b = reg(g, { email: "b@x.edu" }).body;
   g.post({ action: "utr", registrationId: a.registrationId, token: a.token, utr: "412345678901" });
-  assert.deepEqual(g.post({ action: "utr", registrationId: b.registrationId, token: b.token, utr: "412345678901" }).body, { ok: false, error: "utr_used" });
+  const second = g.post({ action: "utr", registrationId: b.registrationId, token: b.token, utr: "412345678901" }).body;
+  assert.deepEqual(second, { ok: true, status: "Payment submitted", registrationId: b.registrationId });
+  assert.equal(row(g, 0)["Notes"], "UTR also claimed by " + b.registrationId + " — check bank record");
+  assert.equal(row(g, 1)["Notes"], "UTR also claimed by " + a.registrationId + " — check bank record");
+  // the same row sending the same UTR again is idempotent: no new flag
+  g.post({ action: "utr", registrationId: b.registrationId, token: b.token, utr: "412345678901" });
+  assert.equal(row(g, 1)["Notes"], "UTR also claimed by " + a.registrationId + " — check bank record");
+  assert.equal(row(g, 0)["Notes"], "UTR also claimed by " + b.registrationId + " — check bank record");
 });
 
 test("utr: malformed IDs and wrong tokens are refused", () => {
