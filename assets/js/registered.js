@@ -88,11 +88,12 @@
     var timer = ctl && typeof setTimeout === "function" ? setTimeout(function () { ctl.abort(); }, 20000) : null;
     var opts = { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify(body) };
     if (ctl) opts.signal = ctl.signal;
+    // The timer keeps running until the body is read, so a stalled body can't leave the button disabled.
     return fetch(C.counterEndpoint, opts).then(function (r) {
-      if (timer) clearTimeout(timer);
       if (!r.ok) throw new Error("HTTP " + r.status);
       return r.json();
-    }, function (e) { if (timer) clearTimeout(timer); throw e; }).then(function (d) {
+    }).then(function (d) { if (timer) clearTimeout(timer); return d; },
+      function (e) { if (timer) clearTimeout(timer); throw e; }).then(function (d) {
       if (d && d.error === "busy" && !attempt && typeof setTimeout === "function") {
         return new Promise(function (res) { setTimeout(res, 1200 + Math.random() * 800); }).then(function () { return postJson(body, 1); });
       }

@@ -16,6 +16,9 @@
   var MESSAGES = {
     already_registered: "This email is already registered.",
     pending_exists: "This email already has a registration waiting for payment. Continue in the tab where you started, or try again in 15 minutes.",
+    // Shown instead when our own last attempt from this tab got no answer (timeout or dropped connection):
+    // the server may have saved it, but this tab never received the token to continue it.
+    pending_after_timeout: "Your first attempt may have gone through. Wait 15 minutes, or check your status on the confirmation page.",
     full: "Sorry, registrations are full. Follow Nexus of Nerds for the next edition.",
     closed: "Registrations are closed right now.",
     rate_limited: "Too many attempts. Please try again later.",
@@ -38,6 +41,10 @@
   var alertBox = document.getElementById("regAlert");
   var submitBtn = document.getElementById("regSubmit");
   var session = null; // { registrationId, token, amount, razorpay, upi, name, email, phone, track }
+  var lostAnswer = false; // the last register request got no answer: the row may exist but this tab has no token
+  // Reveal the form first: if anything below fails, the person still sees a form (never an empty card).
+  // The "opens soon" check and a saved payment step hide it again once they're known.
+  form.hidden = false;
 
   function $(id) { return document.getElementById(id); }
   function field(name) { return form.elements[name]; }
@@ -61,8 +68,13 @@
     return d;
   }
   // In form order: the first problem gets focus.
+  // Unicode property escapes need a modern browser; older ones would fail to parse the whole file.
+  // Built in try/catch so they fall back to a looser letters check (the server has the final word).
+  var NAME_RE;
+  try { NAME_RE = new RegExp("^[\\p{L}][\\p{L}\\p{M} .'\\u2019-]*$", "u"); }
+  catch (e) { NAME_RE = /^[^\d!-&(-,\/:-@\[-`{-~]+$/; }
   var RULES = {
-    name: function (v) { return v.length >= 2 && /^[\p{L}][\p{L}\p{M} .'\u2019-]*$/u.test(v) ? "" : "Enter your full name."; },
+    name: function (v) { return v.length >= 2 && NAME_RE.test(v) ? "" : "Enter your full name."; },
     email: function (v) { return /^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]{2,}$/.test(v) ? "" : "Enter a valid email, like name@college.edu."; },
     phone: function (v) { return /^[6-9]\d{9}$/.test(digits10(v)) ? "" : "Enter a 10-digit Indian mobile number."; },
     college: function (v) { return v.length >= 2 ? "" : "Enter your college."; },
@@ -148,16 +160,18 @@
   function post(body, attempt) {
     if (!API) return Promise.reject(new Error("not_connected"));
     var ctl = typeof AbortController === "function" ? new AbortController() : null;
+    // The timer runs until the body has been read too, so a stalled body can't leave a button disabled.
     var timer = ctl ? setTimeout(function () { ctl.abort(); }, 20000) : null;
     // text/plain keeps this a "simple" request: Apps Script can't answer a CORS preflight.
     var opts = { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify(body) };
     if (ctl) opts.signal = ctl.signal;
     return fetch(API, opts)
       .then(function (r) {
-        clearTimeout(timer);
         if (!r.ok) throw new Error("network");
         return r.json();
-      }, function () { clearTimeout(timer); throw new Error("network"); })
+      })
+      .then(function (d) { clearTimeout(timer); return d; },
+        function () { clearTimeout(timer); throw new Error("network"); })
       .then(function (d) {
         if (d && d.error === "busy" && !attempt) {
           return new Promise(function (res) { setTimeout(res, 1200 + Math.random() * 800); }).then(function () { return post(body, 1); });
@@ -185,8 +199,10 @@
     if (session && session.token) body.token = session.token; // after "Edit my details": proves this tab owns the pending row
     Object.keys(RULES).forEach(function (k) { body[k] = val(k); });
     busy(submitBtn, true);
+    var hadToken = !!body.token;
     post(body).then(function (res) {
       if (res && res.ok) {
+        lostAnswer = false;
         session = {
           registrationId: res.registrationId, token: res.token, amount: res.amount,
           razorpay: !!res.razorpay, upi: !!res.upi,
@@ -197,7 +213,10 @@
         return;
       }
       var err = (res && res.error) || "invalid";
-      showAlert(alertBox, MESSAGES[err] || MESSAGES.invalid);
+      // No token in this tab, yet the email is pending, right after our own request got no answer:
+      // most likely that request did save, so say so instead of "continue in the tab where you started".
+      var lost = err === "pending_exists" && lostAnswer && !hadToken;
+      showAlert(alertBox, lost ? MESSAGES.pending_after_timeout : (MESSAGES[err] || MESSAGES.invalid));
       if (err === "already_registered" || err === "pending_exists") addLookupLink(alertBox);
       alertBox.focus();
       if (err === "invalid" && res.fields) {
@@ -206,6 +225,7 @@
         if (first) focusField(first);
       }
     }).catch(function (x) {
+      if (x.message === "network") lostAnswer = true;
       showAlert(alertBox, MESSAGES[x.message] || MESSAGES.network);
     }).then(function () { busy(submitBtn, false); });
   });

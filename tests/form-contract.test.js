@@ -57,13 +57,16 @@ test("without JavaScript the form is not usable: it ships hidden and only regist
   const form = html.match(/<form id="regForm"[^>]*>/)[0];
   assert.match(form, /\shidden[\s>]/, "form must carry the hidden attribute");
   assert.match(html, /<noscript>/, "a no-JS notice must stay");
-  assert.match(js, /form\.hidden = pay/, "register.js must be what un-hides the form");
+  assert.match(js, /form\.hidden = false;/, "register.js must be what un-hides the form, and do it before anything that can fail");
+  assert.match(js, /form\.hidden = pay/, "the payment step still swaps the form");
 });
 
 test("client name and email rules match the server on the tricky cases", () => {
   const rules = js.match(/var RULES = \{([\s\S]*?)\n  \};/)[1];
   const grab = (k) => new RegExp("^\\s{4}" + k + ": function \\(v\\) \\{ return .*?(/.*?/[a-z]*)\\.test", "m").exec(rules)[1];
-  const name = eval(grab("name")), email = eval(grab("email"));
+  // The name pattern is built with new RegExp inside try/catch (old browsers can't parse \p{L} literals).
+  const src = js.match(/new RegExp\(("(?:[^"\\]|\\.)*"), "u"\)/)[1];
+  const name = new RegExp(JSON.parse(src), "u"), email = eval(grab("email"));
   for (const ok of ["Asha O\u2019Neil", "D'Souza", "\u0930\u093E\u0939\u0941\u0932 \u0936\u0930\u094D\u092E\u093E"]) assert.ok(name.test(ok), ok);
   for (const bad of ["a@b.co,c@d.co", "a b@c.co", "a@b.co;x"]) assert.ok(!email.test(bad), bad);
   assert.ok(email.test("asha@college.edu"));
