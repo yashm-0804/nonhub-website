@@ -22,7 +22,7 @@
     full: "Sorry, registrations are full. Follow Nexus of Nerds for the next edition.",
     closed: "Registrations are closed right now.",
     rate_limited: "Too many attempts. Please try again later.",
-    busy: "We're busy right now. Please try again in a moment.",
+    busy: "We're busy right now and couldn't take your request. Nothing was saved. Please wait a minute and press Register again.",
     online_payment_unavailable: "Online payment isn't available right now. Please use UPI below.",
     payment_error: "We couldn't start the payment. Please try again.",
     not_verified: "We couldn't verify that payment. If money was deducted, don't pay again: contact us with your registration ID.",

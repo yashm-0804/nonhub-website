@@ -138,3 +138,65 @@ test("the lookup box stays hidden without an endpoint, or when switched off", ()
     assert.equal(els.grid.classList.contains("confirm__grid--single"), true);
   }
 });
+
+/* ---------- R4: skip link, lookup focus, calendar/share only when paid ---------- */
+
+test("calendar and share buttons ship hidden and show only for s=paid", () => {
+  assert.match(HTML, /id="calBtn"[^>]*hidden/);
+  assert.match(HTML, /id="shareBtn"[^>]*hidden/);
+  assert.equal(loadRegistered({ search: "?ref=NH-ABC123&s=paid" }).els.calBtn.hidden, false);
+  assert.equal(loadRegistered({ search: "?ref=NH-ABC123&s=paid" }).els.shareBtn.hidden, false);
+  // The fake DOM ships both buttons hidden, like the HTML.
+  for (const search of ["?ref=NH-ABC123&s=submitted", "", "?s=paid"]) {
+    const r = loadRegistered({ search });
+    assert.notEqual(r.els.calBtn.hidden, false, "calendar visible for " + JSON.stringify(search));
+    assert.notEqual(r.els.shareBtn.hidden, false, "share visible for " + JSON.stringify(search));
+  }
+});
+
+test("lookup that reports a verified payment reveals the calendar and share buttons", async () => {
+  const r = loadRegistered({ search: "?ref=NH-ABC123&s=submitted", response: found("Verified") });
+  r.els.calBtn.hidden = true; r.els.shareBtn.hidden = true;
+  await r.submit("asha@college.edu", "3210");
+  assert.equal(r.els.calBtn.hidden, false);
+  const w = loadRegistered({ search: "?ref=NH-ABC123&s=submitted", response: found("Pending") });
+  w.els.calBtn.hidden = true;
+  await w.submit("asha@college.edu", "3210");
+  assert.equal(w.els.calBtn.hidden, true);
+});
+
+test("an invalid lookup field gets focus, aria-invalid and aria-describedby", async () => {
+  const r = loadRegistered();
+  await r.submit("not-an-email", "3210");
+  assert.equal(r.els.lookupEmail.focused, true);
+  assert.equal(r.els.lookupEmail.attrs["aria-invalid"], "true");
+  assert.equal(r.els.lookupEmail.attrs["aria-describedby"], "lookupResult");
+  r.els.lookupEmail.focused = false;
+  await r.submit("asha@college.edu", "12");
+  assert.equal(r.els.lookupLast4.focused, true);
+  assert.equal(r.els.lookupLast4.attrs["aria-invalid"], "true");
+  assert.equal(r.els.lookupEmail.attrs["aria-invalid"], undefined, "cleared on the next attempt");
+  assert.equal(r.fetchCalls.length, 0);
+});
+
+test("the mismatch message is one sentence plus what to do", async () => {
+  const out = await loadRegistered().submit("asha@college.edu", "3210");
+  assert.equal(out.textContent, "We couldn't find a registration for those details. Check they match the ones you used on the form, then try again.");
+});
+
+test("every page has a skip link to #main and a matching target", () => {
+  for (const f of ["index.html", "register.html", "registered.html", "404.html"]) {
+    const h = fs.readFileSync(path.join(__dirname, "..", f), "utf8");
+    assert.match(h, /<body[^>]*>\s*<a class="skip-link" href="#main">Skip to content<\/a>/, f);
+    assert.match(h, /<main[^>]*id="main"/, f);
+  }
+});
+
+test("the zero counter lines are hidden until main.js shows them", () => {
+  for (const f of ["index.html", "register.html"]) {
+    const h = fs.readFileSync(path.join(__dirname, "..", f), "utf8");
+    const lines = h.split("\n").filter((l) => /registered so far/.test(l));
+    assert.ok(lines.length >= 1);
+    for (const l of lines) assert.match(l, /data-hide-zero hidden/, f);
+  }
+});

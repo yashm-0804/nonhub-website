@@ -148,11 +148,14 @@
     }
   }
 
+  // A "0 students registered" line undercuts the page, so counter lines stay hidden until the count is 1 or more.
+  function hideZero(n) { $all("[data-hide-zero]").forEach(function (el) { el.hidden = n < 1; }); }
+
   function setCount(n) {
     n = Math.max(0, Math.floor(Number(n) || 0));
     animateTo(n);
     renderSeats(n);
-    $all("[data-hide-zero]").forEach(function (el) { el.hidden = n === 0; });
+    hideZero(n);
     try { localStorage.setItem(CACHE_KEY, String(n)); } catch (e) {}
   }
 
@@ -193,7 +196,7 @@
   if (counterEls.length) {
     var cached = null;
     try { cached = localStorage.getItem(CACHE_KEY); } catch (e) {}
-    if (cached !== null && C.counterEndpoint) { current = Number(cached) || 0; paint(current); renderSeats(current); }
+    if (cached !== null && C.counterEndpoint) { current = Number(cached) || 0; paint(current); renderSeats(current); hideZero(current); }
     refresh().then(schedule);
     document.addEventListener("visibilitychange", function () {
       if (document.hidden) { clearTimeout(timer); return; }

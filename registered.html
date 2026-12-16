@@ -17,6 +17,7 @@
   <link rel="stylesheet" href="assets/css/style.css" />
 </head>
 <body class="confirm-page">
+  <a class="skip-link" href="#main">Skip to content</a>
   <header class="nav" id="nav">
     <div class="nav__bar container">
     <a href="index.html" class="brand" aria-label="NON HUB home">
@@ -30,7 +31,7 @@
     </div>
   </header>
 
-  <main>
+  <main id="main" tabindex="-1">
     <div class="container confirm">
       <div class="check" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg></div>
       <p class="pill confirm__pill"><span class="pill__dot"></span><span id="confirmPill">Registration status</span></p>
@@ -72,8 +73,8 @@
       </div>
 
       <div class="actions">
-        <a class="btn btn--lime" id="calBtn" href="#" target="_blank" rel="noopener">Add to Google Calendar</a>
-        <a class="btn btn--glass" id="shareBtn" href="#" target="_blank" rel="noopener">Invite a friend on WhatsApp</a>
+        <a class="btn btn--lime" id="calBtn" href="#" hidden target="_blank" rel="noopener">Add to Google Calendar</a>
+        <a class="btn btn--glass" id="shareBtn" href="#" hidden target="_blank" rel="noopener">Invite a friend on WhatsApp</a>
         <a class="btn btn--glass" href="index.html">Back to home</a>
       </div>
     </div>

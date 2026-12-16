@@ -105,3 +105,21 @@
   to = "/404.html"
   status = 404
   force = true
+
+[[redirects]]
+  from = "/.taste-skill/*"
+  to = "/404.html"
+  status = 404
+  force = true
+
+[[redirects]]
+  from = "/.claude/*"
+  to = "/404.html"
+  status = 404
+  force = true
+
+[[redirects]]
+  from = "/.DS_Store"
+  to = "/404.html"
+  status = 404
+  force = true
