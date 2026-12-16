@@ -263,3 +263,32 @@ test("R3-7 order: re-calling order refreshes 'Created at' at most once per half 
   assert.equal(go().ok, true);
   assert.notEqual(row(g, 0)["Created at"], t0, "refreshed once the half window has passed");
 });
+
+/* ===================== Round 3 review fixes (r3-review.md CR-1, CR-2) ===================== */
+
+test("CR-1 append: registration 1,000+ still works (the grid grows instead of throwing out of bounds)", () => {
+  const g = fresh();
+  const blank = COLS(g).map(() => "");
+  for (let k = 0; k < 999; k++) { const r = blank.slice(); r[0] = "NH-F" + String(k).padStart(5, "0"); g.state.values.push(r); }
+  assert.equal(g.state.values.length, 1000, "grid is full: header + 999 rows");
+  const r = reg(g).body;
+  assert.equal(r.ok, true, JSON.stringify(r));
+  assert.equal(g.state.values.length, 1001);
+  assert.ok(g.state.maxRows > 1000, "rows were inserted");
+});
+
+test("CR-2 email: a 'sending' mark older than 30 minutes is retried by the catch-up; a fresh one is not", () => {
+  const { g } = withRz();
+  const a = reg(g).body;
+  const b = reg(g, { email: "ravi@college.edu", phone: "9876543211" }).body;
+  setCell(g, 0, "Status", "Paid"); setCell(g, 1, "Status", "Paid");
+  const ist = (ms) => new Date(ms + 5.5 * 3600 * 1000).toISOString().slice(0, 19).replace("T", " ");
+  setCell(g, 0, "Email sent at", "sending " + ist(g.state.now - 45 * MIN));   // stale: the run died
+  setCell(g, 1, "Email sent at", "sending " + ist(g.state.now - 5 * MIN));    // another run is mid-send
+  const before = g.state.mails.length;
+  g.ctx.sendPendingEmails();
+  assert.equal(g.state.mails.length - before, 1, "only the stale row is mailed");
+  assert.match(row(g, 0)["Email sent at"], /^\d{4}-\d\d-\d\d /);
+  assert.match(row(g, 1)["Email sent at"], /^sending /);
+  void a; void b;
+});

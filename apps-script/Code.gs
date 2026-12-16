@@ -662,7 +662,7 @@ function onSheetEdit(e) {
     var quota = Math.max(0, MailApp.getRemainingDailyQuota());
     var cap = Math.min(CONFIG.EMAIL_MAX_PER_RUN, quota), picked = [];
     for (var i = r1 - 2; i <= r2 - 2 && i < t.rows.length && picked.length < cap; i++) {
-      if (canonStatus_(t.get(i, 'Status')) !== 'Verified' || t.get(i, 'Email sent at') || !EMAIL_RE.test(t.get(i, 'Email'))) continue;
+      if (canonStatus_(t.get(i, 'Status')) !== 'Verified' || emailDone_(t.get(i, 'Email sent at')) || !EMAIL_RE.test(t.get(i, 'Email'))) continue;
       t.update(i, { 'Email sent at': 'sending ' + stamp_() });
       picked.push(emailJob_(t, i));
     }
@@ -717,7 +717,7 @@ function sendPendingEmails() {
     var t = table_(), ids = [];
     for (var i = 0; i < t.rows.length; i++) {
       var st = canonStatus_(t.get(i, 'Status'));
-      if ((st !== 'Paid' && st !== 'Verified') || t.get(i, 'Email sent at')) continue;
+      if ((st !== 'Paid' && st !== 'Verified') || emailDone_(t.get(i, 'Email sent at'))) continue;
       if (!EMAIL_RE.test(t.get(i, 'Email'))) { counts.skipped++; continue; }
       ids.push(t.get(i, 'Registration ID'));
     }
@@ -750,7 +750,7 @@ function sendConfirmation_(t, i) {
   if (!CONFIG.SEND_CONFIRMATION_EMAIL) return 'off';
   var st = canonStatus_(t.get(i, 'Status'));
   if (st !== 'Paid' && st !== 'Verified') return 'status';
-  if (t.get(i, 'Email sent at')) return 'already';
+  if (emailDone_(t.get(i, 'Email sent at'))) return 'already';
   var to = t.get(i, 'Email');
   if (!EMAIL_RE.test(to)) { log_('email', 'bad_address'); return 'bad_address'; }
   try {
@@ -926,6 +926,8 @@ function table_() {
     });
     var row = self.headers.map(function (h) { return obj.hasOwnProperty(h) ? cell_(obj[h]) : ''; });
     var at = sh.getLastRow() + 1;   // under the script lock, so this is the row appendRow would have used
+    // Unlike appendRow, getRange cannot write past the grid (a new tab has 1,000 rows): grow it first, 200 rows at a time.
+    if (at > sh.getMaxRows()) sh.insertRowsAfter(sh.getMaxRows(), Math.max(200, at - sh.getMaxRows()));
     var rg = sh.getRange(at, 1, 1, row.length);
     rg.setNumberFormat('@');          // new rows may lie beyond the formatted area: text before the values go in
     rg.setValues([row]);
@@ -1190,6 +1192,17 @@ function stampMs_(s) {
   var m = /^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}:\d{2})$/.exec(String(s).trim());
   return m ? Date.parse(m[1] + 'T' + m[2] + '+05:30') : NaN;
 }
+// 'Email sent at' counts as done unless it is a "sending <time>" mark older than EMAIL_SENDING_STALE_MINUTES:
+// a run that died mid-send (or could not clear its mark) leaves one, and the hourly catch-up must then retry it.
+var EMAIL_SENDING_STALE_MINUTES = 30;
+function emailDone_(v) {
+  v = String(v || '');
+  if (!v) return false;
+  if (v.indexOf('sending ') !== 0) return true;
+  var t = Date.parse(v.slice(8).replace(' ', 'T') + '+05:30');   // stamp_() is Asia/Kolkata wall time
+  return !(isFinite(t) && Date.now() - t > EMAIL_SENDING_STALE_MINUTES * 60 * 1000);
+}
+
 function stamp_() { return Utilities.formatDate(new Date(), 'Asia/Kolkata', 'yyyy-MM-dd HH:mm:ss'); }
 
 // Removes control characters (and invisible bidi overrides) from text.

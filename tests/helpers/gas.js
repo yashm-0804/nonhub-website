@@ -42,7 +42,9 @@ function loadGas(opts) {
   const sheet = {
     getName() { return "Registrations"; },
     getMaxColumns() { return Math.max(26, ...state.values.map((r) => r.length)); },
-    getMaxRows() { return Math.max(1000, state.values.length); },
+    // Like Sheets: a grid of maxRows rows (1,000 for a new tab); getRange writes past it throw, appendRow grows it.
+    getMaxRows() { return Math.max(state.maxRows || 1000, state.values.length); },
+    insertRowsAfter(after, n) { state.maxRows = Math.max(state.maxRows || 1000, state.values.length) + n; },
     getLastRow() { return state.values.length; },
     setFrozenRows() { state.setupCalls.frozen++; },
     copyTo() {
@@ -59,6 +61,7 @@ function loadGas(opts) {
       } };
     },
     getRange(row, col, nr, nc) {
+      if (row + (nr || 1) - 1 > sheet.getMaxRows()) throw new Error("Those rows are out of bounds.");
       return {
         getDisplayValue() {
           const r = state.values[row - 1];
