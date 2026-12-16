@@ -607,7 +607,6 @@ a.master:hover .master__photo img { transform: scale(1.03); }
 .reg__alert a { color: inherit; text-decoration: underline; }
 .reg__alert:focus { outline: 2px solid var(--lime); outline-offset: 2px; }
 .reg__soon { text-align: center; padding: 8px 0; }
-.reg__soon h2 { font-size: 1.6rem; }
 .reg__soon p { margin-top: 10px; color: var(--text-dim); }
 @media (max-width: 700px) {
   .confirm__grid { grid-template-columns: minmax(0, 1fr); }

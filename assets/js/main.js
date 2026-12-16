@@ -141,7 +141,6 @@
     var left = Math.max(limit - count, 0);
     $all("[data-seats-left]").forEach(function (el) { el.textContent = fmt(left); });
     $all("[data-seat-limit]").forEach(function (el) { el.textContent = fmt(limit); });
-    $all("[data-progress]").forEach(function (el) { el.style.width = Math.min(count / limit * 100, 100).toFixed(1) + "%"; });
     if (left === 0) {
       $all("[data-register]").forEach(function (a) {
         if (!a.dataset.full) { a.dataset.full = "1"; a.textContent = "Seats full: join the waitlist"; }
