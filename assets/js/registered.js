@@ -1,5 +1,6 @@
 /* NON HUB — confirmation page: calendar link, WhatsApp share, registration lookup. */
 (function () {
+  var Api = window.NonHubApi, Rules = window.NonHubRules;
   var C = window.NON_HUB || {}, EV = C.event || {};
   var home = location.origin + location.pathname.replace(/registered\.html$/, "");
 
@@ -83,6 +84,7 @@
   // so without JavaScript it can't be submitted (which would put the email in the URL).
   var box = document.getElementById("lookup");
   if (!(C.enableEmailCheck && C.counterEndpoint)) return;
+  if (!Api || !Rules) return;   // a shared module failed to load: keep the lookup hidden rather than broken
   box.hidden = false;
   document.querySelector(".confirm__grid").classList.remove("confirm__grid--single");
 
@@ -97,26 +99,6 @@
   var last4In = document.getElementById("lookupLast4");
   var out = document.getElementById("lookupResult");
   var btn = form.querySelector("button");
-
-  // POST as text/plain JSON (Apps Script can't answer a CORS preflight). Nothing personal goes in a URL.
-  // 20 s timeout; one automatic retry after a short pause when the server says "busy" (nothing was done).
-  function postJson(body, attempt) {
-    var ctl = typeof AbortController === "function" ? new AbortController() : null;
-    var timer = ctl && typeof setTimeout === "function" ? setTimeout(function () { ctl.abort(); }, 20000) : null;
-    var opts = { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify(body) };
-    if (ctl) opts.signal = ctl.signal;
-    // The timer keeps running until the body is read, so a stalled body can't leave the button disabled.
-    return fetch(C.counterEndpoint, opts).then(function (r) {
-      if (!r.ok) throw new Error("HTTP " + r.status);
-      return r.json();
-    }).then(function (d) { if (timer) clearTimeout(timer); return d; },
-      function (e) { if (timer) clearTimeout(timer); throw e; }).then(function (d) {
-      if (d && d.error === "busy" && !attempt && typeof setTimeout === "function") {
-        return new Promise(function (res) { setTimeout(res, 1200 + Math.random() * 800); }).then(function () { return postJson(body, 1); });
-      }
-      return d;
-    });
-  }
 
   function setInvalid(field, on) {
     if (on) { field.setAttribute("aria-invalid", "true"); field.setAttribute("aria-describedby", "lookupResult"); }
@@ -134,13 +116,14 @@
     var last4 = last4In.value.trim();
     out.className = "lookup__result";
     setInvalid(input, false); setInvalid(last4In, false);
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { invalid(input, "Please enter a valid email address."); return; }
-    if (!/^[0-9]{4}$/.test(last4)) { invalid(last4In, "Please enter the last 4 digits of your phone number."); return; }
+    var emailErr = Rules.lookupEmail(email), last4Err = Rules.lookupLast4(last4);
+    if (emailErr) { invalid(input, emailErr); return; }
+    if (last4Err) { invalid(last4In, last4Err); return; }
     btn.disabled = true; btn.textContent = "Checking…"; out.textContent = "";
-    postJson({ action: "verify", email: email, last4: last4 }).then(function (d) {
+    Api.post({ action: "verify", email: email, last4: last4 }).then(function (d) {
       if (d && d.error === "rate_limited") {
         out.classList.add("warn");
-        out.textContent = "Too many checks right now. Please try again later.";
+        out.textContent = Api.messageFor("rate_limited", "lookup");
         return;
       }
       if (!d || !d.ok) throw new Error((d && d.error) || "Lookup failed");
@@ -160,7 +143,7 @@
       }
     }).catch(function () {
       out.classList.add("err");
-      out.textContent = "Couldn't check right now. Your form is still submitted — please try again later.";
+      out.textContent = Api.messageFor("lookup_failed", "lookup");
     }).then(function () { btn.disabled = false; btn.textContent = "Check"; });
   });
 })();

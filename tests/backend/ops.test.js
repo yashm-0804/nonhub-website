@@ -1,35 +1,31 @@
-// Operations triggers added in round 4: dailyBackup (hidden backup tab, last 7 kept) and dailyDigest (one e-mail a day to the owner).
-// Nothing here touches Google or Razorpay: the fakes are in helpers/gas.js and helpers/razorpay.js. Run: node --test tests/
+// Operations: dailyBackup, dailyDigest, the @OnlyCurrentDoc scope, log hygiene, version.
+// Moved here, unchanged, from the older per-round test files (see docs/runs/fix/structure-backend.md). Run: node --test
 "use strict";
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { loadGas } = require("./helpers/gas");
-const { makeRazorpay } = require("./helpers/razorpay");
+const { row, setup, sign, gas, KEYS, reg, withRazorpay, DAY, setupNoKeys, COLS, setCell, names, lastMail, logs } = require("./fixtures");
 
-const KEYS = { RZP_KEY_ID: "rzp_test_ABCDEF123456", RZP_KEY_SECRET: "test_secret_value_123" };
-const DAY = 24 * 3600 * 1000;
+test("Code.gs declares @OnlyCurrentDoc so it can only open its own spreadsheet", () => {
+  assert.match(gas().source, /@OnlyCurrentDoc/);
+});
 
-function setup(opts) {
-  const g = loadGas(Object.assign({ values: [[]] }, opts));
-  g.state.values = [g.ctx.COLUMNS.slice()];
-  const rz = makeRazorpay();
-  g.state.fetchHandler = rz.handler;
-  return { g, rz };
-}
-const COLS = (g) => Array.from(g.ctx.COLUMNS);
-const setCell = (g, i, col, v) => { g.state.values[i + 1][COLS(g).indexOf(col)] = v; };
-const PERSON = {
-  action: "register", name: "Asha Rao", email: "asha@college.edu", phone: "+91 98765 43210",
-  college: "COEP Technological University", degree: "B.Tech / B.E.", year: "3rd year",
-  track: "Entrepreneur", terms: true, website: ""
-};
-const reg = (g, extra) => g.post(Object.assign({}, PERSON, extra));
-const names = (g) => g.state.tabs.map((t) => t.name);
-
-/* ===================== dailyBackup ===================== */
+test("logs never contain names, emails, phones, tokens or transaction IDs", () => {
+  const g = withRazorpay();
+  const r = reg(g).body;
+  const o = g.post({ action: "order", registrationId: r.registrationId, token: r.token }).body;
+  g.post({ action: "confirm", registrationId: r.registrationId, token: r.token, orderId: o.orderId,
+    paymentId: "pay_ABC123456789", signature: sign(o.orderId, "pay_ABC123456789", KEYS.RZP_KEY_SECRET) });
+  reg(g, { email: "b@x.edu", name: "Ravi Kumar" });
+  const logs = g.state.logs.join("\n");
+  for (const secret of ["Asha", "asha@", "9876543210", r.token, "Ravi", KEYS.RZP_KEY_SECRET]) {
+    assert.ok(!logs.includes(secret), "log leaked " + secret);
+  }
+  assert.match(logs, /"evt":"register","result":"created"/);
+  assert.match(logs, /"evt":"confirm","result":"paid"/);
+});
 
 test("dailyBackup: copies the Registrations tab to a hidden 'Backup yyyy-MM-dd' tab (India date) inside the same spreadsheet", () => {
-  const { g } = setup();
+  const { g } = setupNoKeys();
   reg(g);
   const before = JSON.stringify(g.state.values);
   g.ctx.dailyBackup();
@@ -42,7 +38,7 @@ test("dailyBackup: copies the Registrations tab to a hidden 'Backup yyyy-MM-dd' 
 });
 
 test("dailyBackup: the copy is a snapshot, later edits to the live tab do not change it", () => {
-  const { g } = setup();
+  const { g } = setupNoKeys();
   reg(g);
   g.ctx.dailyBackup();
   setCell(g, 0, "Status", "Rejected");
@@ -50,7 +46,7 @@ test("dailyBackup: the copy is a snapshot, later edits to the live tab do not ch
 });
 
 test("dailyBackup: running twice on one day replaces that day's copy instead of adding another", () => {
-  const { g } = setup();
+  const { g } = setupNoKeys();
   reg(g);
   g.ctx.dailyBackup();
   reg(g, { email: "b@x.edu" });
@@ -60,7 +56,7 @@ test("dailyBackup: running twice on one day replaces that day's copy instead of 
 });
 
 test("dailyBackup: keeps the newest 7 'Backup yyyy-MM-dd' tabs and deletes older ones it made", () => {
-  const { g } = setup();
+  const { g } = setupNoKeys();
   reg(g);
   for (let d = 0; d < 10; d++) { g.ctx.dailyBackup(); g.state.now += DAY; }
   assert.deepEqual(names(g).sort(), [
@@ -70,14 +66,14 @@ test("dailyBackup: keeps the newest 7 'Backup yyyy-MM-dd' tabs and deletes older
 });
 
 test("dailyBackup: BACKUP_KEEP is honoured", () => {
-  const { g } = setup();
+  const { g } = setupNoKeys();
   g.ctx.CONFIG.BACKUP_KEEP = 2;
   for (let d = 0; d < 4; d++) { g.ctx.dailyBackup(); g.state.now += DAY; }
   assert.deepEqual(names(g).sort(), ["Backup 2027-01-12", "Backup 2027-01-13"]);
 });
 
 test("dailyBackup: never deletes a tab it did not make (migration backups, owner tabs, look-alike names), nor the live tab", () => {
-  const { g } = setup();
+  const { g } = setupNoKeys();
   reg(g);
   const stray = ["Backup before migration 2027-01-01 10:00:00", "Notes", "Backup 2027-1-1", "backup 2026-01-01", "Backup 2026-01-01 old", "Backup", "Registrations copy", "Backup 2026-01-01\n"];
   stray.forEach((n) => g.state.tabs.push({ name: n, values: [["keep me"]], hidden: false }));
@@ -95,14 +91,14 @@ test("dailyBackup: never deletes a tab it did not make (migration backups, owner
 });
 
 test("dailyBackup: if the script lock cannot be taken it fails loudly (the trigger's failure e-mail) and writes nothing", () => {
-  const { g } = setup({ lockOk: false });
+  const { g } = setupNoKeys({ lockOk: false });
   assert.throws(() => g.ctx.dailyBackup(), /busy/);
   assert.deepEqual(names(g), []);
   assert.match(g.state.logs.join("\n"), /"evt":"backup","result":"busy"/);
 });
 
 test("dailyBackup: the copy is taken under the script lock, so no registration is half-written in it", () => {
-  const { g } = setup();
+  const { g } = setupNoKeys();
   let heldAtCopy = null;
   const sheet = g.ctx.SpreadsheetApp.getActiveSpreadsheet().getSheetByName("Registrations");
   const orig = sheet.copyTo;
@@ -112,17 +108,13 @@ test("dailyBackup: the copy is taken under the script lock, so no registration i
 });
 
 test("dailyBackup stays inside this spreadsheet: @OnlyCurrentDoc is kept and no other file or spreadsheet is opened", () => {
-  const { g } = setup();
+  const { g } = setupNoKeys();
   assert.match(g.source, /^\/\*\* @OnlyCurrentDoc \*\//);
   assert.ok(!/openById|openByUrl|DriveApp|SpreadsheetApp\.create|\.makeCopy/.test(g.source));
 });
 
-/* ===================== dailyDigest ===================== */
-
-function lastMail(g) { return g.state.mails[g.state.mails.length - 1]; }
-
 test("dailyDigest: one e-mail to the script owner, about ten lines: counts by Status, flagged rows (IDs only), reconcile, quota, events, backups", () => {
-  const { g, rz } = setup({ props: KEYS, owner: "owner@example.com" });
+  const { g, rz } = setupNoKeys({ props: KEYS, owner: "owner@example.com" });
   const a = reg(g).body;
   reg(g, { email: "dup@x.edu", name: "Second Person" });
   reg(g, { email: "dup@x.edu", name: "Third Person", phone: "9000000001" });   // flagged: same email
@@ -149,7 +141,7 @@ test("dailyDigest: one e-mail to the script owner, about ten lines: counts by St
 });
 
 test("dailyDigest: no personal data, no secrets, no payment or transaction IDs in the e-mail or in the log", () => {
-  const { g } = setup({ props: KEYS });
+  const { g } = setupNoKeys({ props: KEYS });
   const r = reg(g, { name: "Zainab Quraishi", email: "zainab.q@college.edu", phone: "9123456780" }).body;
   g.post({ action: "utr", registrationId: r.registrationId, token: r.token, utr: "412345678901" });
   setCell(g, 0, "Notes", "Second payment pay_SECRETPAY01 — refund");
@@ -163,7 +155,7 @@ test("dailyDigest: no personal data, no secrets, no payment or transaction IDs i
 });
 
 test("dailyDigest: sent even when nothing happened (it is the heartbeat): 'all fine', 'Needs your review: nothing.'", () => {
-  const { g } = setup();
+  const { g } = setupNoKeys();
   g.ctx.dailyBackup();
   g.ctx.dailyDigest();
   assert.equal(g.state.mails.length, 1);
@@ -173,7 +165,7 @@ test("dailyDigest: sent even when nothing happened (it is the heartbeat): 'all f
 });
 
 test("dailyDigest: reconcilePayments is summarised, a day with NO reconcile run is called out, and the counters start over after each digest", () => {
-  const { g, rz } = setup({ props: KEYS });
+  const { g, rz } = setupNoKeys({ props: KEYS });
   const r = reg(g).body;
   const o = g.post({ action: "order", registrationId: r.registrationId, token: r.token }).body;
   rz.capture(o.orderId, "pay_DIGESTPAY001");
@@ -186,7 +178,7 @@ test("dailyDigest: reconcilePayments is summarised, a day with NO reconcile run 
 });
 
 test("dailyDigest: needs_review, schema_mismatch, amount_mismatch and quota_exhausted events are counted, shown once, then reset", () => {
-  const { g, rz } = setup({ props: KEYS, mailQuota: 0 });
+  const { g, rz } = setupNoKeys({ props: KEYS, mailQuota: 0 });
   // needs_review: a captured payment on a Rejected row
   const r = reg(g).body;
   const o = g.post({ action: "order", registrationId: r.registrationId, token: r.token }).body;
@@ -218,7 +210,7 @@ test("dailyDigest: needs_review, schema_mismatch, amount_mismatch and quota_exha
 });
 
 test("dailyDigest: the counters live in Script Properties as numbers only (no personal data)", () => {
-  const { g, rz } = setup({ props: KEYS });
+  const { g, rz } = setupNoKeys({ props: KEYS });
   const r = reg(g).body;
   const o = g.post({ action: "order", registrationId: r.registrationId, token: r.token }).body;
   setCell(g, 0, "Status", "Cancelled");
@@ -230,7 +222,7 @@ test("dailyDigest: the counters live in Script Properties as numbers only (no pe
 });
 
 test("dailyDigest: if the mail cannot be sent it fails loudly and keeps the counters for tomorrow", () => {
-  const { g, rz } = setup({ props: KEYS });
+  const { g, rz } = setupNoKeys({ props: KEYS });
   const r = reg(g).body;
   const o = g.post({ action: "order", registrationId: r.registrationId, token: r.token }).body;
   setCell(g, 0, "Status", "Rejected");
@@ -244,7 +236,7 @@ test("dailyDigest: if the mail cannot be sent it fails loudly and keeps the coun
 });
 
 test("dailyDigest: with no mail quota left nothing is sent and the counters are kept", () => {
-  const { g } = setup({ props: KEYS, mailQuota: 0 });
+  const { g } = setupNoKeys({ props: KEYS, mailQuota: 0 });
   g.ctx.reconcilePayments();
   g.ctx.dailyDigest();
   assert.equal(g.state.mails.length, 0);
@@ -254,7 +246,7 @@ test("dailyDigest: with no mail quota left nothing is sent and the counters are 
 });
 
 test("dailyDigest: a Registrations tab that cannot be read (renamed column) still produces the e-mail, saying so", () => {
-  const { g } = setup();
+  const { g } = setupNoKeys();
   g.state.values[0][COLS(g).indexOf("Email")] = "E-mail address";
   g.ctx.dailyDigest();
   assert.equal(g.state.mails.length, 1);
@@ -263,14 +255,14 @@ test("dailyDigest: a Registrations tab that cannot be read (renamed column) stil
 });
 
 test("dailyDigest: no readable owner address means no mail and a loud failure (the trigger's failure e-mail)", () => {
-  const { g } = setup({ owner: "" });
+  const { g } = setupNoKeys({ owner: "" });
   assert.throws(() => g.ctx.dailyDigest(), /owner's e-mail/);
   assert.equal(g.state.mails.length, 0);
   assert.match(g.state.logs.join("\n"), /"evt":"digest","result":"no_recipient"/);
 });
 
 test("dailyDigest: legacy rows without an ID are listed as 'row N'; a long list is cut at 15", () => {
-  const { g } = setup();
+  const { g } = setupNoKeys();
   const nIdx = COLS(g).indexOf("Notes"), sIdx = COLS(g).indexOf("Status"), iIdx = COLS(g).indexOf("Registration ID");
   for (let n = 0; n < 17; n++) { const r = COLS(g).map(() => ""); r[sIdx] = "Pending payment"; r[nIdx] = "check this"; r[iIdx] = n === 0 ? "" : "NH-AAAA" + String(n).padStart(2, "0"); g.state.values.push(r); }
   g.ctx.dailyDigest();
@@ -279,8 +271,24 @@ test("dailyDigest: legacy rows without an ID are listed as 'row N'; a long list 
 });
 
 test("version is r4 and the two new triggers are documented at the top of Code.gs", () => {
-  const { g } = setup();
-  assert.equal(g.ctx.VERSION, "2026-12-16.r5");
+  const { g } = setupNoKeys();
+  assert.equal(g.ctx.VERSION, "2026-12-16.r5+s1");
   assert.match(g.source, /dailyBackup \(time-driven/);
   assert.match(g.source, /dailyDigest \(time-driven/);
+});
+
+test("version is bumped to the r4 build", () => {
+  const { g } = setup();
+  assert.equal(g.call({ action: "count" }).body.version, "2026-12-16.r5+s1");
+});
+
+test("cleanup: PENDING_REUSE_MINUTES is renamed (nothing is reused any more); fetchCaptured_ has no 'gone' flag; version r5", () => {
+  const { g, rz } = setup();
+  assert.equal(g.ctx.CONFIG.PENDING_REUSE_MINUTES, undefined);
+  assert.equal(g.ctx.CONFIG.ACTIVITY_REFRESH_MINUTES, 15);
+  assert.ok(!/gone: true/.test(g.source));
+  assert.equal(JSON.stringify(g.ctx.fetchCaptured_("order_UNKNOWN00000")), '{"payment":null}', "a 4xx is an answer (no payment), not an outage");
+  assert.equal(g.ctx.VERSION, "2026-12-16.r5+s1");
+  assert.equal(g.call({ action: "count" }).body.version, "2026-12-16.r5+s1");
+  void rz;
 });

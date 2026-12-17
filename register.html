@@ -61,7 +61,7 @@
         <noscript><p class="reg__alert">Registration needs JavaScript. Please turn it on, or open this page in another browser.</p></noscript>
         <p class="reg__alert" id="regAlert" role="alert" tabindex="-1" hidden></p>
 
-        <form id="regForm" class="reg__form" novalidate hidden>
+        <form id="regForm" class="reg__form" method="post" novalidate hidden>
           <!-- Bot trap: people never see or fill this. -->
           <div class="hp" aria-hidden="true"><label for="website">Website</label><input id="website" name="website" type="text" tabindex="-1" autocomplete="off" /></div>
 
@@ -189,6 +189,9 @@
   </main>
 
   <script src="assets/js/config.js"></script>
+  <script src="assets/js/store.js"></script>
+  <script src="assets/js/api.js"></script>
+  <script src="assets/js/rules.js"></script>
   <script src="assets/js/ui-sound.js"></script>
   <script src="assets/js/main.js"></script>
   <script src="assets/js/qr.js"></script>

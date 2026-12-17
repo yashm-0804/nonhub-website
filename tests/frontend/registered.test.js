@@ -5,9 +5,9 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
-const { loadRegistered } = require("./helpers/dom");
+const { loadRegistered } = require("../helpers/dom");
 
-const HTML = fs.readFileSync(path.join(__dirname, "..", "registered.html"), "utf8");
+const HTML = fs.readFileSync(path.join(__dirname, "..", "..", "registered.html"), "utf8");
 const found = (status, firstName) => ({ status: 200, body: { ok: true, registered: true, firstName: firstName || "Asha", status: status || "" } });
 
 /* ---------- regression ---------- */
@@ -201,7 +201,7 @@ test("the mismatch message is one sentence plus what to do", async () => {
 
 test("every page has a skip link to #main and a matching target", () => {
   for (const f of ["index.html", "register.html", "registered.html", "404.html"]) {
-    const h = fs.readFileSync(path.join(__dirname, "..", f), "utf8");
+    const h = fs.readFileSync(path.join(__dirname, "..", "..", f), "utf8");
     assert.match(h, /<body[^>]*>\s*<a class="skip-link" href="#main">Skip to content<\/a>/, f);
     assert.match(h, /<main[^>]*id="main"/, f);
   }
@@ -209,7 +209,7 @@ test("every page has a skip link to #main and a matching target", () => {
 
 test("the zero counter lines are hidden until main.js shows them", () => {
   for (const f of ["index.html", "register.html"]) {
-    const h = fs.readFileSync(path.join(__dirname, "..", f), "utf8");
+    const h = fs.readFileSync(path.join(__dirname, "..", "..", f), "utf8");
     const lines = h.split("\n").filter((l) => /registered so far/.test(l));
     assert.ok(lines.length >= 1);
     for (const l of lines) assert.match(l, /data-hide-zero hidden/, f);

@@ -2,7 +2,9 @@
   "use strict";
   var C = window.NON_HUB || {};
   var EV = C.event || {};
-  var CACHE_KEY = "nonhub_count";
+  // store.js / api.js are shared modules; if one failed to load, keep the page working without them.
+  var Store = window.NonHubStore || { getMotion: function () { return null; }, setMotion: function () {}, getCount: function () { return null; }, setCount: function () {} };
+  var Api = window.NonHubApi || { get: function () { return Promise.reject(new Error("network")); } };
   var reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   function $all(sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); }
@@ -80,9 +82,7 @@
   }
 
   /* ---------- Pause motion (nav button): stops the tape, glows and live dots ---------- */
-  var MOTION_KEY = "nonhub_motion";
-  var still = false;
-  try { still = localStorage.getItem(MOTION_KEY) === "still"; } catch (e) {}
+  var still = Store.getMotion() === "still";
   function paintMotion() {
     document.documentElement.classList.toggle("is-still", still);
     $all("[data-motion-toggle]").forEach(function (b) {
@@ -94,7 +94,7 @@
   $all("[data-motion-toggle]").forEach(function (b) {
     b.addEventListener("click", function () {
       still = !still;
-      try { localStorage.setItem(MOTION_KEY, still ? "still" : "live"); } catch (e) {}
+      Store.setMotion(still ? "still" : "live");
       paintMotion();
     });
   });
@@ -156,16 +156,13 @@
     animateTo(n);
     renderSeats(n);
     hideZero(n);
-    try { localStorage.setItem(CACHE_KEY, String(n)); } catch (e) {}
+    Store.setCount(n);
   }
 
   function fetchCount() {
     if (!C.counterEndpoint) return Promise.resolve(Number(C.fallbackCount) || 0);
-    var url = C.counterEndpoint + (C.counterEndpoint.indexOf("?") > -1 ? "&" : "?") + "action=count&t=" + Date.now();
-    return fetch(url).then(function (r) {
-      if (!r.ok) throw new Error("HTTP " + r.status);
-      return r.json();
-    }).then(function (d) {
+    return Api.get({ action: "count", t: Date.now() }).then(function (d) {
+      if (d && d.ok === false) throw new Error(d.error);
       if (!d || typeof d.count !== "number") throw new Error("Bad response");
       // register.js listens for this to learn which payment methods are on (d.payments).
       try { document.dispatchEvent(new CustomEvent("nonhub:count", { detail: d })); } catch (e) {}
@@ -194,8 +191,7 @@
   }
 
   if (counterEls.length) {
-    var cached = null;
-    try { cached = localStorage.getItem(CACHE_KEY); } catch (e) {}
+    var cached = Store.getCount();
     if (cached !== null && C.counterEndpoint) { current = Number(cached) || 0; paint(current); renderSeats(current); hideZero(current); }
     refresh().then(schedule);
     document.addEventListener("visibilitychange", function () {

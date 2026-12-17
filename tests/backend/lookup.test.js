@@ -1,26 +1,11 @@
-// Security tests for apps-script/Code.gs (finding A1, B1, B4 in SECURITY_AUDIT.md).
-// Run: node --test tests/
+// The public read side: the seat counter (GET ?action=count) and the registration lookup (POST verify).
+// Moved here, unchanged, from the older per-round test files (see docs/runs/fix/structure-backend.md). Run: node --test
 "use strict";
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { loadGas } = require("./helpers/gas");
-
-const SHEET = [
-  ["Timestamp", "Email Address", "Full Name", "Phone Number", "College name", "Payment Status"],
-  ["1/1/2027", "asha@college.edu", "Asha Rao", "+91 98765 43210", "IIT", "Verified"],
-  ["1/2/2027", "ravi@college.edu", "Ravi Kumar", "9123456789", "NIT", "Pending"],
-  ["1/3/2027", "Ravi@College.edu", "Ravi Kumar", "9000001111", "NIT", "Pending"] // re-submitted with a new number
-];
-
-function gas(extra) {
-  const g = loadGas(Object.assign({ values: SHEET }, extra));
-  g.ctx.CONFIG.STATUS_HEADER = "status";
-  return g;
-}
-
-const NOT_FOUND = { ok: true, registered: false };
-
-/* ---------- regression: existing behaviour that must keep working ---------- */
+const { loadGas } = require("../helpers/gas");
+const { makeRazorpay } = require("../helpers/razorpay");
+const { setup, gas, NOT_FOUND, KEYS, fresh, reg, setCell, verify, addRow } = require("./fixtures");
 
 test("count: returns only confirmed seats (Paid or Verified), as JSON (R2: spam and unpaid rows don't inflate it)", () => {
   const g = gas();
@@ -29,18 +14,11 @@ test("count: returns only confirmed seats (Paid or Verified), as JSON (R2: spam 
   assert.equal(r.mime, "JSON");
 });
 
-test("count: unknown actions still fall back to count", () => {
-  const b = gas().call({ action: "nope" }).body;
-  assert.deepEqual([b.ok, b.count], [true, 1]);
-});
-
 test("count: a sheet without a status column counts every filled row", () => {
   const g = loadGas({ values: [["Timestamp", "Email"], ["x", "a@b.ed"], ["y", "c@d.ed"], ["", ""]] });
   const b = g.call({ action: "count" }).body;
   assert.deepEqual([b.ok, b.count], [true, 2]);
 });
-
-/* ---------- A1: second factor ---------- */
 
 test("verify: email + correct last 4 phone digits returns name and status", () => {
   const r = gas().post({ action: "verify", email: " ASHA@college.edu ", last4: "3210" });
@@ -89,8 +67,6 @@ test("verify: error messages do not reveal sheet layout", () => {
   assert.doesNotMatch(r.body.error, /column|header|sheet/i);
 });
 
-/* ---------- A1: server-side off switch ---------- */
-
 test("verify: ENABLE_VERIFY=false disables lookups on the server", () => {
   const g = gas();
   g.ctx.CONFIG.ENABLE_VERIFY = false;
@@ -99,73 +75,6 @@ test("verify: ENABLE_VERIFY=false disables lookups on the server", () => {
   assert.equal(r.body.registered, undefined);
   assert.equal(g.state.sheetReads, 0);
 });
-
-/* ---------- B1: throttling ---------- */
-
-test("verify: at most 5 attempts per email per hour, then rate limited even with the right digits", () => {
-  const g = gas();
-  for (let i = 0; i < 5; i++) g.post({ action: "verify", email: "asha@college.edu", last4: String(1000 + i) });
-  const r = g.post({ action: "verify", email: "asha@college.edu", last4: "3210" });
-  assert.deepEqual(r.body, { ok: false, error: "rate_limited" });
-  // another person is unaffected
-  assert.equal(g.post({ action: "verify", email: "ravi@college.edu", last4: "6789" }).body.registered, true);
-});
-
-test("verify: the per-email limit clears after a full idle hour (rolling window)", () => {
-  const g = gas();
-  for (let i = 0; i < 6; i++) g.post({ action: "verify", email: "asha@college.edu", last4: "0000" });
-  g.state.now += 2 * 60 * 60 * 1000; // the attempt window rolls fully past
-  assert.equal(g.post({ action: "verify", email: "asha@college.edu", last4: "3210" }).body.registered, true);
-});
-
-test("verify: a burst across the clock-hour boundary cannot beat the per-email limit (B5/A4)", () => {
-  const g = loadGas({ values: SHEET, now: Date.UTC(2027, 0, 10, 10, 59, 30) });
-  g.ctx.CONFIG.STATUS_HEADER = "status";
-  let allowed = 0;
-  const tap = () => { if (!g.post({ action: "verify", email: "asha@college.edu", last4: "0000" }).body.error) allowed++; };
-  for (let i = 0; i < 5; i++) tap();      // end of one clock hour
-  g.state.now += 40 * 1000;               // cross into the next clock hour
-  for (let i = 0; i < 5; i++) tap();
-  assert.ok(allowed <= 6, "a plain fixed window would allow 10; got " + allowed);
-});
-
-test("verify: email case and spaces do not bypass the per-email limit", () => {
-  const g = gas();
-  const variants = ["asha@college.edu", "ASHA@college.edu", " Asha@College.edu", "asha@COLLEGE.EDU ", "aSha@college.edu"];
-  variants.forEach((e) => g.post({ action: "verify", email: e, last4: "0000" }));
-  assert.deepEqual(g.post({ action: "verify", email: "asha@college.edu", last4: "3210" }).body, { ok: false, error: "rate_limited" });
-});
-
-test("verify: global cap of 60 lookups per minute", () => {
-  const g = gas();
-  for (let i = 0; i < 60; i++) g.post({ action: "verify", email: "user" + i + "@x.edu", last4: "0000" });
-  assert.deepEqual(g.post({ action: "verify", email: "asha@college.edu", last4: "3210" }).body, { ok: false, error: "rate_limited" });
-  g.state.now += 2 * 60 * 1000; // the per-minute window rolls fully past
-  assert.equal(g.post({ action: "verify", email: "asha@college.edu", last4: "3210" }).body.registered, true);
-});
-
-test("verify: rate-limited requests do not read the sheet", () => {
-  const g = gas();
-  for (let i = 0; i < 5; i++) g.post({ action: "verify", email: "asha@college.edu", last4: "0000" });
-  const reads = g.state.sheetReads;
-  g.post({ action: "verify", email: "asha@college.edu", last4: "0000" });
-  assert.equal(g.state.sheetReads, reads);
-});
-
-test("verify: fails closed when the lock cannot be taken", () => {
-  const g = gas({ lockOk: false });
-  const r = g.post({ action: "verify", email: "asha@college.edu", last4: "3210" });
-  assert.equal(r.body.ok, false);
-  assert.equal(r.body.registered, undefined);
-});
-
-test("verify: rate-limit cache keys never contain the raw email", () => {
-  const g = gas();
-  g.post({ action: "verify", email: "asha@college.edu", last4: "3210" });
-  for (const k of g.state.cache.keys()) assert.doesNotMatch(k, /asha|college/i);
-});
-
-/* ---------- B1: abuse logging without PII ---------- */
 
 test("verify: each lookup is logged with its outcome, and never with the email or digits", () => {
   const g = gas();
@@ -177,8 +86,6 @@ test("verify: each lookup is logged with its outcome, and never with the email o
   assert.match(joined, /"result":"not_found"/);
   assert.doesNotMatch(joined, /asha|college|3210|Asha/i);
 });
-
-/* ---------- Batch 5 #1: numeric / scientific phone display must not cause a wrong match ---------- */
 
 test("verify: a phone shown in scientific notation never produces a false match", () => {
   const g = loadGas({ values: [
@@ -218,8 +125,79 @@ test("verify: a phone with fewer than 4 digits does not throw or match", () => {
   assert.equal(g.post({ action: "verify", email: "a@b.ed", last4: "0012" }).body.registered, false);
 });
 
-/* ---------- B4: least privilege ---------- */
+test("lookup: a registered person can check their status with email + last 4 digits", () => {
+  const g = fresh();
+  reg(g);
+  assert.deepEqual(g.post({ action: "verify", email: "asha@college.edu", last4: "3210" }).body,
+    { ok: true, registered: true, firstName: "Asha", status: "Pending payment" });
+});
 
-test("Code.gs declares @OnlyCurrentDoc so it can only open its own spreadsheet", () => {
-  assert.match(gas().source, /@OnlyCurrentDoc/);
+test("F12 count: reports which payment methods the server really has, and the version", () => {
+  const off = fresh();
+  const a = off.call({ action: "count" }).body;
+  assert.equal(a.ok, true);
+  assert.deepEqual(a.payments, { razorpay: false, upi: true });
+  assert.match(a.version, /^\d{4}-\d{2}-\d{2}\.r\d/);
+  assert.equal(a.version, off.ctx.VERSION);
+  const on = fresh({ props: KEYS });
+  assert.deepEqual(on.call({ action: "count" }).body.payments, { razorpay: true, upi: true });
+  on.ctx.CONFIG.ENABLE_UPI = false;
+  assert.deepEqual(on.call({ action: "count" }).body.payments, { razorpay: true, upi: false });
+});
+
+test("F12 count: the flags are not served from the 30 s count cache (a key added later shows at once)", () => {
+  const g = fresh();
+  g.call({ action: "count" });
+  g.state.props.RZP_KEY_ID = KEYS.RZP_KEY_ID; g.state.props.RZP_KEY_SECRET = KEYS.RZP_KEY_SECRET;
+  assert.equal(g.call({ action: "count" }).body.payments.razorpay, true);
+});
+
+test("F17 verify over POST returns the same body the GET used to", () => {
+  const g = fresh();
+  reg(g);
+  assert.deepEqual(verify(g, "asha@college.edu", "3210").body, { ok: true, registered: true, firstName: "Asha", status: "Pending payment" });
+  assert.deepEqual(verify(g, "nobody@college.edu", "3210").body, { ok: true, registered: false });
+  assert.equal(verify(g, "asha@college.edu", "12").body.error, "Invalid input");
+});
+
+test("F17 verify: non-string email / last4 are 'Invalid input', not an error", () => {
+  const g = fresh();
+  for (const bad of [{ email: { toString: 1 }, last4: "3210" }, { email: "asha@college.edu", last4: 3210 }, { email: ["asha@college.edu"], last4: "3210" }, { email: null, last4: null }]) {
+    const r = g.post(Object.assign({ action: "verify" }, bad)).body;
+    assert.deepEqual(r, { ok: false, error: "Invalid input" });
+  }
+});
+
+test("F17 verify: matches the person through the normalised email (case, +tag, gmail dots)", () => {
+  const g = fresh();
+  reg(g, { email: "asha.rao@gmail.com" });
+  for (const e of ["ASHA.RAO@gmail.com", "asharao@gmail.com", "a.s.h.a.r.a.o+x@googlemail.com", " asha.rao+event@gmail.com "]) {
+    assert.equal(verify(g, e, "3210").body.registered, true, e);
+  }
+  assert.equal(verify(g, "someone.else@gmail.com", "3210").body.registered, false);
+});
+
+test("SEC-R3-1 lookup: the best status for the email wins (Paid/Verified > Payment submitted > Pending), among rows whose last 4 digits match", () => {
+  const { g } = setup();
+  const mk = (n, st, phone, name) => { const x = addRow(g, makeRazorpay(), n, { status: st, email: "asha@college.edu" }); setCell(g, x.idx, "WhatsApp phone", phone); setCell(g, x.idx, "Full name", name); return x; };
+  mk(1, "Pending payment", "+91 9876543210", "Older Pending");
+  mk(2, "Paid", "+91 9876543210", "Paid One");
+  mk(3, "Pending payment", "+91 9876543210", "Newest Pending");
+  const ask = () => g.post({ action: "verify", email: "Asha@college.edu", last4: "3210" }).body;
+  assert.deepEqual(ask(), { ok: true, registered: true, firstName: "Paid", status: "Paid" });
+  setCell(g, 1, "Status", "Payment submitted");
+  assert.equal(ask().status, "Payment submitted");
+  setCell(g, 1, "Status", "Rejected");
+  assert.equal(ask().status, "Pending payment", "Rejected ranks below an open attempt");
+  setCell(g, 0, "Status", "Verified"); setCell(g, 0, "WhatsApp phone", "+91 9000000000");   // a Verified row with other digits is not this person
+  assert.equal(ask().status, "Pending payment");
+  assert.equal(g.post({ action: "verify", email: "asha@college.edu", last4: "0000" }).body.status, "Verified");
+  assert.deepEqual(g.post({ action: "verify", email: "asha@college.edu", last4: "1111" }).body, { ok: true, registered: false });
+});
+
+test("SEC-R3-1 lookup: equal ranks fall back to the newest row", () => {
+  const { g } = setup();
+  const x = addRow(g, makeRazorpay(), 1, { status: "Pending payment", email: "asha@college.edu" }); setCell(g, x.idx, "WhatsApp phone", "+91 9876543210"); setCell(g, x.idx, "Full name", "Old Name");
+  const y = addRow(g, makeRazorpay(), 2, { status: "Pending payment", email: "asha@college.edu" }); setCell(g, y.idx, "WhatsApp phone", "+91 9876543210"); setCell(g, y.idx, "Full name", "New Name");
+  assert.equal(g.post({ action: "verify", email: "asha@college.edu", last4: "3210" }).body.firstName, "New");
 });

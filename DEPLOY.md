@@ -29,7 +29,7 @@ Two things go live separately: the **site** (Netlify, from this repo) and the **
 
 ### Backend (`apps-script/Code.gs`)
 
-Code.gs is **not** deployed by git. After the site change that depends on it is merged (or before, if the site tolerates both):
+Code.gs is **not** deployed by git, and it is **generated**: the source is `apps-script/src/*.gs`, and `node tools/build-gs.js` concatenates it into the one file `apps-script/Code.gs` (the tests fail if the committed `Code.gs` is not a fresh build). Deploying is still just pasting that one file. After the site change that depends on it is merged (or before, if the site tolerates both):
 
 1. Open the Apps Script project. Replace the editor's `Code.gs` with the repo's file from the commit you are releasing. Save.
 2. **Deploy -> Manage deployments -> pencil (Edit) on the existing web-app deployment -> Version: New version.** Edit the existing deployment; do not create a new deployment, because that changes the `/exec` URL that `assets/js/config.js` points at.
@@ -101,3 +101,8 @@ If a spike happens: Netlify dashboard → Analytics/Usage to see the source; the
 ## Messages and consent
 
 Students agree on the register form to **event messages only** (confirmation, joining link, schedule) by email and WhatsApp — "No promotions". Don't send marketing or add people to broadcast lists without a separate opt-in. WhatsApp groups show every member's number to the others: prefer a broadcast/community announcement channel for the joining link.
+
+## Warm up after every backend deploy
+
+The first request to a newly deployed Apps Script version can take ~20 s (cold start; seen on staging 2026-12-18). Right after "Deploy → new version", open the web app URL once (or `curl -sL "<web app URL>"`) and check it returns the new `version`, so the first student doesn't wait. The site waits up to 35 s per request; if a request still times out, the registration may have gone through — the page tells people to check their status before trying again, and a second attempt with the same email is flagged in the Sheet ("Same email as NH-…").
+
