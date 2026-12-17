@@ -2,7 +2,9 @@
   "use strict";
   var C = window.NON_HUB || {};
   var EV = C.event || {};
-  var Store = window.NonHubStore, Api = window.NonHubApi;
+  // store.js / api.js are shared modules; if one failed to load, keep the page working without them.
+  var Store = window.NonHubStore || { getMotion: function () { return null; }, setMotion: function () {}, getCount: function () { return null; }, setCount: function () {} };
+  var Api = window.NonHubApi || { get: function () { return Promise.reject(new Error("network")); } };
   var reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   function $all(sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); }

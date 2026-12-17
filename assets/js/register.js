@@ -16,11 +16,17 @@
   var alertBox = document.getElementById("regAlert");
   var submitBtn = document.getElementById("regSubmit");
   var session = null; // { registrationId, token, amount, razorpay, upi, name, email, phone, track }
+  // Business logic lives in api.js (backend), rules.js (validation) and store.js (browser state); this file is the UI.
+  var Api = window.NonHubApi, Rules = window.NonHubRules, Store = window.NonHubStore;
+  // If a shared module failed to load, never show a form that nothing handles (a native submit would be useless,
+  // and the person would lose what they typed): say so instead.
+  if (!Api || !Rules || !Store) {
+    if (alertBox) { alertBox.textContent = "Part of this page didn't load. Please refresh, or try again in a minute."; alertBox.hidden = false; }
+    return;
+  }
   // Reveal the form first: if anything below fails, the person still sees a form (never an empty card).
   // The "opens soon" check and a saved payment step hide it again once they're known.
   form.hidden = false;
-  // Business logic lives in api.js (backend), rules.js (validation) and store.js (browser state); this file is the UI.
-  var Api = window.NonHubApi, Rules = window.NonHubRules, Store = window.NonHubStore;
   var RULES = Rules.RULES;
 
   function $(id) { return document.getElementById(id); }

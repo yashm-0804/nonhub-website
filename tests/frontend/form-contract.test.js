@@ -49,9 +49,10 @@ test("it is one form: no step navigation, and the fields the server dropped are 
   assert.deepEqual(keys, ["name", "email", "phone", "college", "degree", "year", "track", "terms"]);
 });
 
-test("the form never posts anywhere by itself (no action, so no personal data in a URL)", () => {
+test("the form never sends data anywhere by itself: no action, and method=post so a stray native submit can't put personal data in a URL", () => {
   const form = html.match(/<form id="regForm"[^>]*>/)[0];
-  assert.doesNotMatch(form, /\saction=|\smethod=/);
+  assert.doesNotMatch(form, /\saction=/);
+  assert.match(form, /\smethod="post"/);
 });
 
 test("without JavaScript the form is not usable: it ships hidden and only register.js reveals it", () => {

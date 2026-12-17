@@ -285,3 +285,12 @@ test("the pay step always offers a generic 'check your status first' link (no pe
   await r.submit();
   assert.equal(r.payAlert.hidden, true, "a stray sameEmail field is ignored");
 });
+
+test("if a shared module (api/rules/store) fails to load, the form stays hidden and an alert explains (no unhandled form)", () => {
+  const fs = require("node:fs"), path = require("node:path");
+  const src = fs.readFileSync(path.join(__dirname, "..", "..", "assets/js/register.js"), "utf8");
+  const guard = src.indexOf("if (!Api || !Rules || !Store)"), reveal = src.indexOf("form.hidden = false");
+  assert.ok(guard > -1 && reveal > -1 && guard < reveal, "the module check must come before the form is revealed");
+  const html = fs.readFileSync(path.join(__dirname, "..", "..", "register.html"), "utf8");
+  assert.match(html, /<form id="regForm"[^>]*method="post"/, "a native submit must never put personal data in the URL");
+});

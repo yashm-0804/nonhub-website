@@ -84,6 +84,7 @@
   // so without JavaScript it can't be submitted (which would put the email in the URL).
   var box = document.getElementById("lookup");
   if (!(C.enableEmailCheck && C.counterEndpoint)) return;
+  if (!Api || !Rules) return;   // a shared module failed to load: keep the lookup hidden rather than broken
   box.hidden = false;
   document.querySelector(".confirm__grid").classList.remove("confirm__grid--single");
 
