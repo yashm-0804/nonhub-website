@@ -136,3 +136,13 @@ test("repo-only files return 404 on Netlify", () => {
   }
   assert.ok(fs.existsSync(path.join(ROOT, "404.html")));
 });
+
+test("the whole-site rate-limit rule is a 200 rewrite (a 301 to itself would loop on missing pages) and comes last", () => {
+  const src = read("netlify.toml");
+  const last = src.slice(src.lastIndexOf("[[redirects]]"));
+  assert.match(last, /from = "\/\*"/);
+  assert.match(last, /to = "\/:splat"/);
+  assert.match(last, /status = 200/);
+  assert.match(last, /\[redirects\.rate_limit\]/);
+});
+
