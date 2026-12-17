@@ -14,9 +14,12 @@ assets/js/register.js The form, validation, Razorpay Checkout, UPI QR + transact
 assets/js/qr.js       Small QR code generator for the UPI payment QR (no outside library)
 assets/js/main.js     Counter, countdown, nav, effects
 assets/js/registered.js  Confirmation page: status, calendar link, lookup
-apps-script/Code.gs   The backend: registration, payments, counter, lookup, confirmation email
+apps-script/src/      The backend SOURCE, in layers (00 config · 10 util · 20 data · 30 security · 35 limits · 40 razorpay · 50 email · 60 domain · 65-66 services · 70 handlers · 80 router · 90 triggers)
+apps-script/Code.gs   GENERATED from src by `node tools/build-gs.js`; this one file is what you paste into Apps Script (never edit it by hand)
+tools/build-gs.js     Builds Code.gs from apps-script/src (`--check` verifies it is up to date)
 tools/dev-server.js   Local server running the real backend on an in-memory sheet (development only)
-tests/                node --test tests/  (backend, form/backend contract, security headers, pages)
+tests/backend/        Backend tests by feature (registration, lookup, payments, emails, sheet-integrity, rate-limits, ops, router, build)
+tests/                node --test  (backend, form/backend contract, security headers, pages)
 ```
 
 ## How registration works
@@ -52,9 +55,9 @@ NON HUB is online, so `seatLimit` is `0` (no seat limit). To cap registrations, 
    | `dailyDigest` | Time-driven | Day timer, 8am to 9am | One email a day to you: counts by status, the Registration IDs of rows that need a decision, what `reconcilePayments` did, mail quota, backups. **It is sent every day even when all is fine: no digest means a trigger, the script or the account is broken.** |
 
    The first run of `dailyBackup` and `dailyDigest` asks you to authorise: accept.
-5. Test: open `YOUR_EXEC_URL?action=count` → `{"ok":true,"count":0,...,"version":"2026-12-16.r5"}` (the version tells you which `Code.gs` is live).
+5. Test: open `YOUR_EXEC_URL?action=count` → `{"ok":true,"count":0,...,"version":"2026-12-16.r5+s1"}` (the version tells you which `Code.gs` is live).
 
-After **any** change to `Code.gs`: paste it, run `setupSheet` once (safe to repeat; it migrates the columns and changes nothing when they are right), then **Deploy → Manage deployments → Edit → New version**. The live URL keeps serving the old version until you do. Full steps, staging and rollback: `DEPLOY.md`.
+After **any** change to the backend: edit the files in `apps-script/src/`, run `node tools/build-gs.js` (it rewrites `apps-script/Code.gs`; the tests fail if you forget), then paste `Code.gs`, run `setupSheet` once (safe to repeat; it migrates the columns and changes nothing when they are right), then **Deploy → Manage deployments → Edit → New version**. The live URL keeps serving the old version until you do. Full steps, staging and rollback: `DEPLOY.md`.
 
 ## 3. Payments
 **UPI (works without any payment account):** put your UPI ID in `config.js → payment.upiId`. The payment step then shows a QR made for each registration (`assets/js/qr.js`, no outside library): scanning it fills in your UPI ID, the exact fee and the note `NON HUB NH-XXXXXX`, so payments are easy to match. A merchant/business UPI ID is best; some apps warn about or limit QR payments to personal IDs. (To show a fixed QR image instead, set `payment.upiQr`.) Daily: open the Sheet, filter Status = *Payment submitted*, match each **UPI transaction ID (UTR)** with your bank/UPI app, and set the row to **Verified** (or **Rejected**).
@@ -118,4 +121,4 @@ curl -s -o /dev/null -w "%{http_code}\n" https://YOUR-SITE/SECURITY_AUDIT.md   #
 ```bash
 node --test tests/
 ```
-No packages needed (Node 24, the version CI and Netlify use). The backend tests run `Code.gs` against in-memory fakes of Google's services and Razorpay, so nothing real is touched. See `SECURITY_AUDIT.md`.
+No packages needed (Node 24, the version CI and Netlify use). The backend tests (`tests/backend/`) run the built `Code.gs` against in-memory fakes of Google's services and Razorpay, so nothing real is touched. See `SECURITY_AUDIT.md`.

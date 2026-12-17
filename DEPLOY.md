@@ -29,7 +29,7 @@ Two things go live separately: the **site** (Netlify, from this repo) and the **
 
 ### Backend (`apps-script/Code.gs`)
 
-Code.gs is **not** deployed by git. After the site change that depends on it is merged (or before, if the site tolerates both):
+Code.gs is **not** deployed by git, and it is **generated**: the source is `apps-script/src/*.gs`, and `node tools/build-gs.js` concatenates it into the one file `apps-script/Code.gs` (the tests fail if the committed `Code.gs` is not a fresh build). Deploying is still just pasting that one file. After the site change that depends on it is merged (or before, if the site tolerates both):
 
 1. Open the Apps Script project. Replace the editor's `Code.gs` with the repo's file from the commit you are releasing. Save.
 2. **Deploy -> Manage deployments -> pencil (Edit) on the existing web-app deployment -> Version: New version.** Edit the existing deployment; do not create a new deployment, because that changes the `/exec` URL that `assets/js/config.js` points at.
