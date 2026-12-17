@@ -5,9 +5,9 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
-const { fakeEl } = require("./helpers/dom");
+const { fakeEl, runModules } = require("../helpers/dom");
 
-const SCRIPT = fs.readFileSync(path.join(__dirname, "..", "assets", "js", "main.js"), "utf8");
+const SCRIPT = fs.readFileSync(path.join(__dirname, "..", "..", "assets", "js", "main.js"), "utf8");
 
 // Loads main.js with a fake DOM, fake timers (fire them by hand) and a scripted fetch.
 // opts.counts: array of numbers (a number is a good answer, "fail" a rejected request).
@@ -53,6 +53,7 @@ function loadMain(opts) {
   ctx.window = ctx;
   ctx.NON_HUB = Object.assign({ counterEndpoint: "https://script.google.com/macros/s/TEST/exec", refreshSeconds: 60 }, opts.config || {});
   vm.createContext(ctx);
+  runModules(ctx, ["store.js", "api.js"]);
   vm.runInContext(SCRIPT, ctx, { filename: "main.js" });
   const flush = async () => { for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r)); };
   const pending = () => timers.filter((t) => t.live);

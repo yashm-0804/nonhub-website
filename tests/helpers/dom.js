@@ -5,7 +5,13 @@ const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
 
-const SCRIPT = path.join(__dirname, "..", "..", "assets", "js", "registered.js");
+const JS = path.join(__dirname, "..", "..", "assets", "js");
+const SCRIPT = path.join(JS, "registered.js");
+// The shared modules every page script needs, in the order the pages load them.
+const MODULES = ["store.js", "api.js", "rules.js"];
+function runModules(ctx, names) {
+  names.forEach((f) => vm.runInContext(fs.readFileSync(path.join(JS, f), "utf8"), ctx, { filename: f }));
+}
 
 function fakeEl(id, opts) {
   opts = opts || {};
@@ -89,6 +95,8 @@ function loadRegistered(opts) {
     event: { name: "NON HUB", startISO: "2027-01-17T10:00:00+05:30", endISO: "2027-01-17T17:30:00+05:30", venue: "V", city: "C" }
   }, opts.config || {});
   vm.createContext(ctx);
+  ctx.sessionStorage = { getItem: () => null, setItem() {}, removeItem() {} };
+  runModules(ctx, MODULES);
   vm.runInContext(fs.readFileSync(SCRIPT, "utf8"), ctx, { filename: "registered.js" });
 
   async function submit(email, last4) {
@@ -172,6 +180,7 @@ function loadRegister(opts) {
   ctx.window = ctx;
   ctx.NON_HUB = Object.assign({ counterEndpoint: "https://script.google.com/macros/s/TEST/exec", payment: { upiId: "pay@bank", payeeName: "NON HUB" } }, opts.config || {});
   vm.createContext(ctx);
+  runModules(ctx, MODULES);
   vm.runInContext(fs.readFileSync(REG_SCRIPT, "utf8"), ctx, { filename: "register.js" });
 
   const tick = async () => { for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r)); };
@@ -183,4 +192,4 @@ function loadRegister(opts) {
   };
 }
 
-module.exports = { loadRegistered, loadRegister, fakeEl };
+module.exports = { loadRegistered, loadRegister, fakeEl, runModules, JS };

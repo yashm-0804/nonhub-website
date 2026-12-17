@@ -2,7 +2,7 @@
 "use strict";
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { loadRegister } = require("./helpers/dom");
+const { loadRegister } = require("../helpers/dom");
 
 const ok = { status: 200, body: { ok: true, registrationId: "NH-ABC123", token: "tok-1", amount: 499, razorpay: false, upi: true } };
 const SAVED = { registrationId: "NH-ABC123", token: "tok-1", amount: 499, razorpay: false, upi: true, name: "Asha Rao", email: "asha@college.edu", phone: "9876543210", track: "Entrepreneur" };
@@ -215,15 +215,15 @@ test("without Unicode property escapes the form still shows and the name check s
 /* ---------- ZAP 10024/10031 (R3-5): the form page never reads or reflects its query string ---------- */
 
 test("register.js never reads the URL's query or hash, so nothing in it can reach an attribute", () => {
-  const src = require("node:fs").readFileSync(require("node:path").join(__dirname, "..", "assets/js/register.js"), "utf8");
+  const src = require("node:fs").readFileSync(require("node:path").join(__dirname, "..", "..", "assets/js/register.js"), "utf8");
   assert.doesNotMatch(src, /location\.(search|hash)|URLSearchParams|document\.URL/);
 });
 
 /* ---------- R5 (round-4 rating): a visible 'Sending…' state, non-ASCII e-mail, the duplicate-email hint ---------- */
 const fs = require("node:fs");
 const path = require("node:path");
-const REG_HTML = fs.readFileSync(path.join(__dirname, "..", "register.html"), "utf8");
-const CSS = fs.readFileSync(path.join(__dirname, "..", "assets", "css", "style.css"), "utf8");
+const REG_HTML = fs.readFileSync(path.join(__dirname, "..", "..", "register.html"), "utf8");
+const CSS = fs.readFileSync(path.join(__dirname, "..", "..", "assets", "css", "style.css"), "utf8");
 
 test("Sending…: the Register, Pay and I've-paid buttons each carry a 'Sending…' label that the busy state reveals", () => {
   for (const id of ["regSubmit", "payBtn", "utrBtn"]) {
@@ -279,7 +279,7 @@ test("non-ASCII e-mail is refused in the browser with a clear message, and nothi
 
 test("the pay step always offers a generic 'check your status first' link (no per-email signal from the server)", async () => {
   const fs = require("node:fs");
-  const html = fs.readFileSync(require("node:path").join(__dirname, "..", "register.html"), "utf8");
+  const html = fs.readFileSync(require("node:path").join(__dirname, "..", "..", "register.html"), "utf8");
   assert.match(html, /id="payStep"[\s\S]*?Registered with this email before\? <a href="registered\.html#lookup">Check your status<\/a>/);
   const r = loadRegister({ responses: [{ status: 200, body: Object.assign({}, ok.body, { sameEmail: true }) }] });
   await r.submit();
