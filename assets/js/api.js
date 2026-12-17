@@ -9,12 +9,14 @@
  */
 (function () {
   "use strict";
-  var TIMEOUT_MS = 20000;
+  // 35 s: Apps Script requests may run for up to 30 s, and the first request after a new deployment (a cold start)
+  // can take ~20 s. Giving up earlier tells people "couldn't reach the server" while the server still finishes.
+  var TIMEOUT_MS = 35000;
 
   function endpoint() { return (window.NON_HUB || {}).counterEndpoint || ""; }
   var NETWORK = { ok: false, error: "network" };
 
-  // One request with a 20 s limit that also covers reading the body, so a stalled body can't leave a button disabled.
+  // One request with a 35 s limit that also covers reading the body, so a stalled body can't leave a button disabled.
   function request(url, opts) {
     var ctl = typeof AbortController === "function" ? new AbortController() : null;
     var timer = ctl ? setTimeout(function () { ctl.abort(); }, TIMEOUT_MS) : null;

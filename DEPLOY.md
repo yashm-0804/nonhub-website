@@ -101,3 +101,8 @@ If a spike happens: Netlify dashboard → Analytics/Usage to see the source; the
 ## Messages and consent
 
 Students agree on the register form to **event messages only** (confirmation, joining link, schedule) by email and WhatsApp — "No promotions". Don't send marketing or add people to broadcast lists without a separate opt-in. WhatsApp groups show every member's number to the others: prefer a broadcast/community announcement channel for the joining link.
+
+## Warm up after every backend deploy
+
+The first request to a newly deployed Apps Script version can take ~20 s (cold start; seen on staging 2026-12-18). Right after "Deploy → new version", open the web app URL once (or `curl -sL "<web app URL>"`) and check it returns the new `version`, so the first student doesn't wait. The site waits up to 35 s per request; if a request still times out, the registration may have gone through — the page tells people to check their status before trying again, and a second attempt with the same email is flagged in the Sheet ("Same email as NH-…").
+

@@ -106,3 +106,9 @@ test("messageFor: every code has its copy, 'busy' differs on the pay step, unkno
   ["full", "closed", "online_payment_unavailable", "payment_error", "not_verified", "not_found", "not_payable", "invalid_utr", "upi_unavailable", "not_connected", "invalid"]
     .forEach((c) => assert.ok(api.messageFor(c), c));
 });
+
+test("the request timeout outlasts Apps Script's 30 s limit (a shorter one reports failure while the server still finishes)", () => {
+  const src = require("node:fs").readFileSync(require("node:path").join(__dirname, "..", "..", "assets/js/api.js"), "utf8");
+  const ms = Number((src.match(/TIMEOUT_MS = (\d+)/) || [])[1]);
+  assert.ok(ms > 30000, "TIMEOUT_MS is " + ms);
+});
