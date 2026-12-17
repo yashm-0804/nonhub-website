@@ -10,29 +10,6 @@
   var C = window.NON_HUB || {};
   var PAY = C.payment || {};
   var API = C.counterEndpoint || "";
-  var DRAFT_KEY = "nonhub_reg_draft";
-  var SESSION_KEY = "nonhub_reg_session";
-
-  var MESSAGES = {
-    already_registered: "This email is already registered.",
-    full: "Sorry, registrations are full. Follow Nexus of Nerds for the next edition.",
-    closed: "Registrations are closed right now.",
-    rate_limited: "Too many attempts. Please try again later.",
-    busy: "We're busy right now and couldn't take your request. Nothing was saved. Please wait a minute and press Register again.",
-    // The pay and UPI steps have no Register button to press, and nothing may be charged twice, so they say something else.
-    busy_pay: "The server is busy. Nothing was charged twice \u2014 wait a minute and try again.",
-    email_ascii: "Use an email address with plain English letters, digits and symbols only (no accented or other characters).",
-    online_payment_unavailable: "Online payment isn't available right now. Please use UPI below.",
-    payment_error: "We couldn't start the payment. Please try again.",
-    not_verified: "We couldn't verify that payment. If money was deducted, don't pay again: contact us with your registration ID.",
-    not_found: "Your session expired. Please submit your details again.",
-    not_payable: "This registration can't be paid right now. Please contact us with your registration ID.",
-    invalid_utr: "Enter the transaction ID (UTR) from your UPI receipt. It's usually 12 digits.",
-    upi_unavailable: "UPI payment isn't available right now.",
-    network: "We couldn't reach the server. Check your connection and try again.",
-    not_connected: "Registration isn't connected yet. Please try again later.",
-    invalid: "Some details need another look."
-  };
 
   var form = document.getElementById("regForm");
   if (!form) return;
@@ -42,6 +19,9 @@
   // Reveal the form first: if anything below fails, the person still sees a form (never an empty card).
   // The "opens soon" check and a saved payment step hide it again once they're known.
   form.hidden = false;
+  // Business logic lives in api.js (backend), rules.js (validation) and store.js (browser state); this file is the UI.
+  var Api = window.NonHubApi, Rules = window.NonHubRules, Store = window.NonHubStore;
+  var RULES = Rules.RULES;
 
   function $(id) { return document.getElementById(id); }
   function field(name) { return form.elements[name]; }
@@ -57,30 +37,7 @@
   }
   function rupees(n) { return "₹" + Number(n).toLocaleString("en-IN"); }
 
-  /* ---------- validation (mirrors the server; the server has the final word) ---------- */
-  function digits10(v) {
-    var d = String(v).replace(/\D/g, "");
-    if (d.length === 12 && d.indexOf("91") === 0) d = d.slice(2);
-    if (d.length === 11 && d.charAt(0) === "0") d = d.slice(1);
-    return d;
-  }
-  // In form order: the first problem gets focus.
-  // Unicode property escapes need a modern browser; older ones would fail to parse the whole file.
-  // Built in try/catch so they fall back to a looser letters check (the server has the final word).
-  var NAME_RE;
-  try { NAME_RE = new RegExp("^[\\p{L}][\\p{L}\\p{M} .'\\u2019-]*$", "u"); }
-  catch (e) { NAME_RE = /^[^\d!-&(-,\/:-@\[-`{-~]+$/; }
-  var RULES = {
-    name: function (v) { return v.length >= 2 && NAME_RE.test(v) ? "" : "Enter your full name."; },
-    // One line on purpose (tests/form-contract compares it with the server). ASCII only: MailApp can refuse other characters.
-    email: function (v) { return /^(?=[\x00-\x7F]*$)[^\s@,;]+@[^\s@,;]+\.[^\s@,;]{2,}$/.test(v) ? "" : (/[^\x00-\x7F]/.test(v) ? MESSAGES.email_ascii : "Enter a valid email, like name@college.edu."); },
-    phone: function (v) { return /^[6-9]\d{9}$/.test(digits10(v)) ? "" : "Enter a 10-digit Indian mobile number."; },
-    college: function (v) { return v.length >= 2 ? "" : "Enter your college."; },
-    degree: function (v) { return v ? "" : "Choose your degree."; },
-    year: function (v) { return v ? "" : "Choose your year."; },
-    track: function (v) { return v ? "" : "Choose a track."; },
-    terms: function (v) { return v === true ? "" : "Please accept the terms to continue."; }
-  };
+  /* ---------- validation (rules live in rules.js; the server has the final word) ---------- */
   function showError(name, msg) {
     var err = $("e-" + name);
     var el = field(name);
@@ -130,18 +87,15 @@
     });
   });
 
-  /* ---------- draft: a refresh doesn't lose what was typed (this tab only) ---------- */
+  /* ---------- draft: a refresh doesn't lose what was typed (this tab only; storage is store.js) ---------- */
   var DRAFT_FIELDS = ["name", "email", "phone", "college", "degree", "year", "track"];
   function saveDraft() {
-    try {
-      var d = {};
-      DRAFT_FIELDS.forEach(function (k) { d[k] = val(k); });
-      sessionStorage.setItem(DRAFT_KEY, JSON.stringify(d));
-    } catch (e) {}
+    var d = {};
+    DRAFT_FIELDS.forEach(function (k) { d[k] = val(k); });
+    Store.setDraft(d);
   }
   function loadDraft() {
-    var d;
-    try { d = JSON.parse(sessionStorage.getItem(DRAFT_KEY) || "null"); } catch (e) { d = null; }
+    var d = Store.getDraft();
     if (!d) return;
     DRAFT_FIELDS.forEach(function (k) {
       if (typeof d[k] !== "string") return;
@@ -152,31 +106,6 @@
     });
   }
 
-  /* ---------- talking to the backend ---------- */
-  // 20 s timeout, and one automatic retry after a short pause when the server says "busy"
-  // (it did nothing, so repeating is safe). Network errors are not retried: the person decides.
-  function post(body, attempt) {
-    if (!API) return Promise.reject(new Error("not_connected"));
-    var ctl = typeof AbortController === "function" ? new AbortController() : null;
-    // The timer runs until the body has been read too, so a stalled body can't leave a button disabled.
-    var timer = ctl ? setTimeout(function () { ctl.abort(); }, 20000) : null;
-    // text/plain keeps this a "simple" request: Apps Script can't answer a CORS preflight.
-    var opts = { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify(body) };
-    if (ctl) opts.signal = ctl.signal;
-    return fetch(API, opts)
-      .then(function (r) {
-        if (!r.ok) throw new Error("network");
-        return r.json();
-      })
-      .then(function (d) { clearTimeout(timer); return d; },
-        function () { clearTimeout(timer); throw new Error("network"); })
-      .then(function (d) {
-        if (d && d.error === "busy" && !attempt) {
-          return new Promise(function (res) { setTimeout(res, 1200 + Math.random() * 800); }).then(function () { return post(body, 1); });
-        }
-        return d;
-      });
-  }
   function showAlert(box, msg) { box.textContent = msg; box.hidden = false; }
   // Dead-end fix: the alert gets keyboard focus (screen readers read it) and a way forward.
   function addLookupLink(box) {
@@ -194,7 +123,7 @@
     btn.setAttribute("aria-busy", on ? "true" : "false");
   }
   // Pay and UPI steps: "busy" must not tell the person to press Register again.
-  function payMsg(code) { return MESSAGES[code === "busy" ? "busy_pay" : code]; }
+  function payMsg(code) { return Api.messageFor(code, "pay"); }
 
   form.addEventListener("submit", function (e) {
     e.preventDefault();
@@ -204,28 +133,29 @@
     if (session && session.token) body.token = session.token; // after "Edit my details": proves this tab owns the pending row
     Object.keys(RULES).forEach(function (k) { body[k] = val(k); });
     busy(submitBtn, true);
-    post(body).then(function (res) {
+    Api.post(body).then(function (res) {
       if (res && res.ok) {
         session = {
           registrationId: res.registrationId, token: res.token, amount: res.amount,
           razorpay: !!res.razorpay, upi: !!res.upi,
-          name: body.name, email: body.email, phone: digits10(body.phone), track: body.track
+          name: body.name, email: body.email, phone: Rules.digits10(body.phone), track: body.track
         };
-        try { sessionStorage.setItem(SESSION_KEY, JSON.stringify(session)); } catch (x) {}
+        Store.setSession(session);
         showPayment();
         return;
       }
       var err = (res && res.error) || "invalid";
-      showAlert(alertBox, MESSAGES[err] || MESSAGES.invalid);
+      showAlert(alertBox, Api.messageFor(err) || Api.messageFor("invalid"));
       if (err === "already_registered") addLookupLink(alertBox);
-      alertBox.focus();
+      // Not reaching the server isn't a problem with the form: no focus jump for it.
+      if (err !== "network" && err !== "not_connected") alertBox.focus();
       if (err === "invalid" && res.fields) {
         var first = Object.keys(RULES).filter(function (k) { return res.fields[k]; })[0];
         Object.keys(res.fields).forEach(function (k) { showError(k, res.fields[k]); });
         if (first) focusField(first);
       }
-    }).catch(function (x) {
-      showAlert(alertBox, MESSAGES[x.message] || MESSAGES.network);
+    }).catch(function () {
+      showAlert(alertBox, Api.messageFor("network"));
     }).then(function () { busy(submitBtn, false); });
   });
 
@@ -256,7 +186,7 @@
   }
 
   function finish(status) {
-    try { sessionStorage.removeItem(DRAFT_KEY); sessionStorage.removeItem(SESSION_KEY); } catch (e) {}
+    Store.clearRegistration();
     location.href = "registered.html?ref=" + encodeURIComponent(session.registrationId) + "&s=" + status;
   }
 
@@ -275,7 +205,7 @@
     if (payBtn.disabled || !session) return;
     payAlert.hidden = true;
     busy(payBtn, true);
-    Promise.all([post({ action: "order", registrationId: session.registrationId, token: session.token }), loadRazorpay()])
+    Promise.all([Api.post({ action: "order", registrationId: session.registrationId, token: session.token }), loadRazorpay()])
       .then(function (a) {
         var o = a[0];
         if (o && o.ok && o.paid) return finish("paid");
@@ -295,7 +225,7 @@
           },
           handler: function (r) {
             showAlert(payAlert, "Verifying your payment. Please keep this page open.");
-            post({ action: "confirm", registrationId: session.registrationId, token: session.token,
+            Api.post({ action: "confirm", registrationId: session.registrationId, token: session.token,
               orderId: r.razorpay_order_id, paymentId: r.razorpay_payment_id, signature: r.razorpay_signature })
               .then(function (v) {
                 // Razorpay has the payment but has not captured it yet: not an error. reconcilePayments finishes it and the e-mail follows.
@@ -317,7 +247,7 @@
       })
       .catch(function (x) {
         busy(payBtn, false);
-        showAlert(payAlert, payMsg(x.message) || MESSAGES.payment_error);
+        showAlert(payAlert, payMsg(x.message) || Api.messageFor("payment_error"));
       });
   });
 
@@ -361,21 +291,21 @@
     e.preventDefault();
     var btn = $("utrBtn");
     if (btn.disabled || !session) return;
-    var utr = $("f-utr").value.replace(/\s+/g, "").toUpperCase();
-    var err = /^[A-Z0-9]{10,25}$/.test(utr) ? "" : MESSAGES.invalid_utr;
+    var utr = Rules.normaliseUtr($("f-utr").value);
+    var err = Rules.isUtr(utr) ? "" : Api.messageFor("invalid_utr");
     $("e-utr").textContent = err;
     $("f-utr").setAttribute("aria-invalid", err ? "true" : "false");
     if (err) { $("f-utr").focus(); return; }
     busy(btn, true);
     payAlert.hidden = true;
-    post({ action: "utr", registrationId: session.registrationId, token: session.token, utr: utr })
+    Api.post({ action: "utr", registrationId: session.registrationId, token: session.token, utr: utr })
       .then(function (res) {
         if (res && res.ok) return finish(res.status === "Paid" || res.status === "Verified" ? "paid" : "submitted");
         throw new Error((res && res.error) || "invalid");
       })
       .catch(function (x) {
         busy(btn, false);
-        var msg = payMsg(x.message) || MESSAGES.network;
+        var msg = payMsg(x.message) || Api.messageFor("network");
         if (x.message === "invalid_utr") { $("e-utr").textContent = msg; $("f-utr").focus(); }
         else showAlert(payAlert, msg);
       });
@@ -399,7 +329,7 @@
   /* ---------- start ---------- */
   if (!API) console.warn("[NON HUB] Set counterEndpoint in assets/js/config.js to connect the registration form.");
   loadDraft();
-  try { session = JSON.parse(sessionStorage.getItem(SESSION_KEY) || "null"); } catch (e) { session = null; }
+  session = Store.getSession();
   if (session && session.registrationId && session.token) showPayment(true);
   else { session = null; showPanel(false, true); }
 })();

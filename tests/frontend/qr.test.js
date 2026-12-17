@@ -8,7 +8,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
 
-const SRC = fs.readFileSync(path.join(__dirname, "..", "assets/js/qr.js"), "utf8");
+const SRC = fs.readFileSync(path.join(__dirname, "..", "..", "assets/js/qr.js"), "utf8");
 const ctx = {};
 vm.createContext(ctx);
 vm.runInContext(SRC, ctx);

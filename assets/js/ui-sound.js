@@ -15,9 +15,8 @@
   var Ctx = window.AudioContext || window.webkitAudioContext;
   if (C.soundEffects === false || !Ctx) return;
 
-  var KEY = "nonhub_sound";
-  var on = true;
-  try { on = localStorage.getItem(KEY) !== "off"; } catch (e) {}
+  var Store = window.NonHubStore;
+  var on = Store.getSound() !== "off";
   var ac = null, master = null;
 
   function ensure() {
@@ -136,7 +135,7 @@
   }
   btn.addEventListener("click", function () {
     on = !on;
-    try { localStorage.setItem(KEY, on ? "on" : "off"); } catch (e) {}
+    Store.setSound(on ? "on" : "off");
     paint();
     if (on) { ensure(); setTimeout(function () { play("chime"); }, 30); }
   });
