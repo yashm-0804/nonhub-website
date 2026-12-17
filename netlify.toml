@@ -34,6 +34,12 @@
     # Don't add includeSubDomains/preload from this site: it would bind every nexusofnerds.in subdomain.
     Strict-Transport-Security = "max-age=86400"
 
+# Images rarely change: let browsers and Netlify's CDN reuse them for a week (less bandwidth per visitor).
+[[headers]]
+  for = "/assets/img/*"
+  [headers.values]
+    Cache-Control = "public, max-age=604800"
+
 [[headers]]
   for = "/registered.html"
   [headers.values]
@@ -123,3 +129,18 @@
   to = "/404.html"
   status = 404
   force = true
+
+# ---------------------------------------------------------------------------------------------
+# Cost / abuse guard (see DEPLOY.md "Cost safety"). One visitor (per IP) gets at most 600 requests
+# a minute across the whole site; a page view needs about 12, so a whole college class behind one
+# Wi-Fi IP still fits. Anything above is answered with 429 instead of burning bandwidth/credits.
+# Netlify docs: https://docs.netlify.com/manage/security/secure-access-to-sites/rate-limiting/
+# ("Protect your whole site"). Keep this LAST so the 404 rules above still win. Free/Starter plans
+# allow 2 rate-limit rules per project.
+[[redirects]]
+  from = "/*"
+  to = "/:splat"
+  [redirects.rate_limit]
+    window_limit = 600
+    window_size = 60
+    aggregate_by = ["ip", "domain"]

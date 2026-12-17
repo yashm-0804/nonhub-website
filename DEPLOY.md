@@ -84,3 +84,20 @@ Also in Netlify (Site configuration -> Build & deploy): leave "Build settings" b
 
 - Nothing stops a bypassed or admin push to `main` until branch protection (3.1) is on; the Netlify test gate only checks the tests, not who pushed.
 - Changing `upiId` or `upiQr` in `assets/js/config.js` changes where money goes. Review any diff touching it with extra care.
+
+## Cost safety (bandwidth bills, runaway usage)
+
+What can cost money, and what stops it:
+
+| Service | Can it bill us automatically? | Guard |
+|---|---|---|
+| **Netlify** (hosting) | **Depends on the plan.** Credit-based Free plan (accounts created on/after 4 Sep 2025): never billed; when the 300 monthly credits run out (≈15 GB of bandwidth at 20 credits/GB) the site is **paused** until next month. **Legacy** Free/Starter/Pro (older accounts): reaching a usage limit **automatically upgrades the plan or buys an extra usage package**, and there is no spend limit. | Check the plan: Netlify → Team → Billing. On a legacy plan, switch to the credit-based Free plan (or Personal with auto-recharge OFF) so a traffic spike pauses the site instead of billing. Turn on usage notification emails. `netlify.toml` rate-limits every visitor to 600 requests/min (429 above that). Pages are tiny (≤7 KB compressed); the share image is 26 KB and cached for a week. |
+| Google Apps Script + Sheets | No. Consumer quotas are hard caps (e.g. 100 emails/day, 20,000 URL fetches/day); nothing is billed. | Do **not** link the script's Google Cloud project to a billing account. |
+| Razorpay | Only per successful payment (their fee). | — |
+| GitHub | No (public repo, free Actions minutes). | — |
+
+If a spike happens: Netlify dashboard → Analytics/Usage to see the source; the rate limit already answers floods with 429; if the plan is credit-based the worst case is a paused site (no bill). Re-check this table if you change plans or add any paid service (SMS, WhatsApp API, a database, Cloud Functions): set a hard cap, not just a budget alert — alerts only alert.
+
+## Messages and consent
+
+Students agree on the register form to **event messages only** (confirmation, joining link, schedule) by email and WhatsApp — "No promotions". Don't send marketing or add people to broadcast lists without a separate opt-in. WhatsApp groups show every member's number to the others: prefer a broadcast/community announcement channel for the joining link.
