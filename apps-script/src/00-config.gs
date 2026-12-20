@@ -80,11 +80,16 @@ var VERSION = '2026-12-16.r5+s1';   // shown by GET ?action=count so the owner c
 // Column order of the Registrations tab (setupSheet writes these headers; writes find columns by exact name).
 var COLUMNS = [
   'Registration ID', 'Created at', 'Status', 'Full name', 'Email', 'WhatsApp phone',
-  'College', 'Degree', 'Year of study', 'Track', 'Agreed to terms',
+  'College', 'Degree', 'Year of study', 'Track', 'Partner', 'Agreed to terms',
   'Payment method', 'Amount (INR)', 'Razorpay order ID', 'Razorpay payment ID', 'UPI transaction ID (UTR)',
   'Paid at', 'Email sent at', 'Token hash', 'Notes'
 ];
 // Header names older versions of the sheet used. setupSheet maps them onto today's COLUMNS when it migrates.
+// Community-partner tracking: a partner link is SITE_URL + '/?p=<code>'. A code is 2-40 lowercase letters, digits or
+// hyphens, starting with a letter or digit. Anything else is dropped (attribution is optional and never blocks a sign-up).
+var SITE_URL = 'https://nonhub.netlify.app';
+var PARTNER_RE = /^[a-z0-9][a-z0-9-]{1,39}$/;
+var PARTNERS_TAB = 'Partners';   // rebuilt by partnerReport() and every dailyDigest: sign-ups per partner
 var LEGACY_HEADERS = { 'timestamp': 'Created at', 'name': 'Full name', 'phone': 'WhatsApp phone' };
 // No whitespace, comma, semicolon, quote or angle bracket anywhere: the address goes straight into MailApp's `to`.
 // The first character cannot be = + - (a formula-like start: never a real mailbox, and the cell would need escaping).

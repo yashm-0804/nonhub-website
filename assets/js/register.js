@@ -136,6 +136,8 @@
     if (submitBtn.disabled) return;
     if (!checkAll()) return;
     var body = { action: "register", website: field("website").value };
+    var partner = Store.getPartner ? Store.getPartner() : "";
+    if (partner) body.partner = partner;   // community tracking link, if the visitor came through one
     if (session && session.token) body.token = session.token; // after "Edit my details": proves this tab owns the pending row
     Object.keys(RULES).forEach(function (k) { body[k] = val(k); });
     busy(submitBtn, true);

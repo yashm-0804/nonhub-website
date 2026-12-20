@@ -122,3 +122,15 @@ curl -s -o /dev/null -w "%{http_code}\n" https://YOUR-SITE/SECURITY_AUDIT.md   #
 node --test tests/
 ```
 No packages needed (Node 24, the version CI and Netlify use). The backend tests (`tests/backend/`) run the built `Code.gs` against in-memory fakes of Google's services and Razorpay, so nothing real is touched. See `SECURITY_AUDIT.md`.
+
+## Community partner tracking links
+
+Each community partner gets its own link, so the Sunday review can count sign-ups per partner.
+
+1. Make the links: `node tools/partner-link.js "GDG Delhi" "Telegram JS Coders"` (add `--csv` for the shared tracker). Each link looks like `https://nonhub.netlify.app/?p=gdg-delhi`.
+2. Send each community its own link with the partner kit.
+3. A visitor who arrives through a link is remembered for 30 days (the last link they used wins), so a sign-up a few days later is still credited. The code is removed from the address bar, so it isn't passed on when they share the page.
+4. Results: the Sheet's **Partner** column on each registration; the **Partners** tab (registrations, paid or verified, payment submitted, pending, and the link), rebuilt every morning by `dailyDigest` or any time by running `partnerReport` in the Apps Script editor; and a "Partners (paid / all)" line in the daily e-mail.
+
+Codes are 2–40 lowercase letters, digits or hyphens. Anything else in a link is ignored (the sign-up still goes through, just without a partner). Don't type into the Partners tab: it is rebuilt each time.
+

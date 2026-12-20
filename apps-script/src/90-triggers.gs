@@ -238,6 +238,12 @@ function dailyDigest_() {
       lines.push('Needs your review (' + flagged.length + '): ' + flagged.slice(0, 15).join(', ') + (flagged.length > 15 ? ' and ' + (flagged.length - 15) + ' more' : '') + '. Read the Notes cell, then clear it.');
     } else lines.push('Needs your review: nothing.');
     lines.push('Confirmations waiting to be e-mailed: ' + waiting);
+    try {
+      var pr = partnerReport_(t).filter(function (r) { return r[0] !== '(direct)'; });
+      lines.push(pr.length
+        ? 'Partners (paid / all), see the Partners tab: ' + pr.slice(0, 10).map(function (r) { return r[0] + ' ' + r[2] + '/' + r[1]; }).join(', ') + (pr.length > 10 ? ' and ' + (pr.length - 10) + ' more' : '')
+        : 'Partners: no sign-ups from partner links yet.');
+    } catch (err) { lines.push('Partners: the Partners tab could not be updated.'); }
   } catch (err) {
     attention = true;
     lines.push('Registrations: the sheet could not be read (' + (err && err.message === 'schema_mismatch' ? 'a column was renamed or removed: schema_mismatch' : 'error') + '). Check the Registrations tab headers.');

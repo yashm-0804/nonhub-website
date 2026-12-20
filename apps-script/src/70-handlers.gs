@@ -124,5 +124,9 @@ function validate_(d) {
 
   if (d.terms !== true) errors.terms = 'Please accept the terms to continue.';
 
+  // Optional community-partner code from a tracking link. Never an error: an unknown shape is simply not recorded.
+  var p = typeof d.partner === 'string' ? d.partner.trim().toLowerCase() : '';
+  f.partner = PARTNER_RE.test(p) ? p : '';
+
   return Object.keys(errors).length ? { errors: errors } : { fields: f };
 }

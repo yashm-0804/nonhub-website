@@ -82,11 +82,16 @@ var VERSION = '2026-12-16.r5+s1';   // shown by GET ?action=count so the owner c
 // Column order of the Registrations tab (setupSheet writes these headers; writes find columns by exact name).
 var COLUMNS = [
   'Registration ID', 'Created at', 'Status', 'Full name', 'Email', 'WhatsApp phone',
-  'College', 'Degree', 'Year of study', 'Track', 'Agreed to terms',
+  'College', 'Degree', 'Year of study', 'Track', 'Partner', 'Agreed to terms',
   'Payment method', 'Amount (INR)', 'Razorpay order ID', 'Razorpay payment ID', 'UPI transaction ID (UTR)',
   'Paid at', 'Email sent at', 'Token hash', 'Notes'
 ];
 // Header names older versions of the sheet used. setupSheet maps them onto today's COLUMNS when it migrates.
+// Community-partner tracking: a partner link is SITE_URL + '/?p=<code>'. A code is 2-40 lowercase letters, digits or
+// hyphens, starting with a letter or digit. Anything else is dropped (attribution is optional and never blocks a sign-up).
+var SITE_URL = 'https://nonhub.netlify.app';
+var PARTNER_RE = /^[a-z0-9][a-z0-9-]{1,39}$/;
+var PARTNERS_TAB = 'Partners';   // rebuilt by partnerReport() and every dailyDigest: sign-ups per partner
 var LEGACY_HEADERS = { 'timestamp': 'Created at', 'name': 'Full name', 'phone': 'WhatsApp phone' };
 // No whitespace, comma, semicolon, quote or angle bracket anywhere: the address goes straight into MailApp's `to`.
 // The first character cannot be = + - (a formula-like start: never a real mailbox, and the cell would need escaping).
@@ -982,6 +987,8 @@ function createRegistration_(f, key, tokenIn) {
       'Agreed to terms': 'Yes',
       'Amount (INR)': String(CONFIG.FEE_INR), 'Token hash': sha256_(token)
     };
+    // Partner attribution: recorded on a new row; an edit only fills it in if the row has none yet (never overwritten).
+    if (f.partner && (ownRow < 0 || !t.get(ownRow, 'Partner'))) values['Partner'] = f.partner;
     var regId;
     if (ownRow >= 0) {
       // Never touches 'Razorpay order ID': one registration keeps one Razorpay order for its whole life.
@@ -1215,6 +1222,47 @@ function submitUtr_(regId, utr) {
 }
 
 /* =====================================================================
+   Community partners: sign-ups per tracking link
+   ===================================================================== */
+
+/**
+ * Rebuilds the "Partners" tab: one line per partner code (plus "(direct)" for sign-ups without one) with the number of
+ * registrations, paid or verified, payment submitted and pending, and the partner's tracking link. Read-only on the
+ * Registrations tab; the Partners tab is overwritten each time (don't type into it). Run it from the editor any time,
+ * and dailyDigest runs it every morning. Returns the rows (used by the digest e-mail).
+ */
+function partnerReport() { return runTrigger_('partners', partnerReport_); }
+function partnerReport_(t) {
+  t = t || table_();
+  var by = {};
+  for (var i = 0; i < t.rows.length; i++) {
+    var code = String(t.get(i, 'Partner') || '').toLowerCase();
+    if (!PARTNER_RE.test(code)) code = '(direct)';
+    var r = by[code] || (by[code] = { all: 0, paid: 0, submitted: 0, pending: 0 });
+    var st = canonStatus_(t.get(i, 'Status'));
+    r.all++;
+    if (st === 'Paid' || st === 'Verified') r.paid++;
+    else if (st === 'Payment submitted') r.submitted++;
+    else if (st === 'Pending payment') r.pending++;
+  }
+  var codes = Object.keys(by).sort(function (a, b) { return by[b].paid - by[a].paid || by[b].all - by[a].all || (a < b ? -1 : 1); });
+  var rows = codes.map(function (c) {
+    return [c, by[c].all, by[c].paid, by[c].submitted, by[c].pending, c === '(direct)' ? '' : SITE_URL + '/?p=' + c];
+  });
+  var head = ['Partner', 'Registrations', 'Paid or verified', 'Payment submitted', 'Pending payment', 'Tracking link'];
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sh = ss.getSheetByName(PARTNERS_TAB) || ss.insertSheet(PARTNERS_TAB);
+  var out = [head].concat(rows.map(function (r) { return r.map(function (v) { return typeof v === 'number' ? v : cell_(v); }); }));
+  out.push(['Updated ' + stamp_() + ' IST by partnerReport', '', '', '', '', '']);
+  sh.clearContents();
+  sh.getRange(1, 1, out.length, head.length).setValues(out);
+  sh.getRange(1, 1, 1, head.length).setFontWeight('bold');
+  sh.setFrozenRows(1);
+  log_('partners', 'report', { partners: codes.length });
+  return rows;
+}
+
+/* =====================================================================
    Handlers: one per action. Each one parses and validates the request, checks access and rate limits, then calls a service
    (65-registration.gs, 66-payments.gs). They hold no business rules and never touch the Sheet.
    ===================================================================== */
@@ -1339,6 +1387,10 @@ function validate_(d) {
   if (!f.track) errors.track = 'Choose a track.';
 
   if (d.terms !== true) errors.terms = 'Please accept the terms to continue.';
+
+  // Optional community-partner code from a tracking link. Never an error: an unknown shape is simply not recorded.
+  var p = typeof d.partner === 'string' ? d.partner.trim().toLowerCase() : '';
+  f.partner = PARTNER_RE.test(p) ? p : '';
 
   return Object.keys(errors).length ? { errors: errors } : { fields: f };
 }
@@ -1624,6 +1676,12 @@ function dailyDigest_() {
       lines.push('Needs your review (' + flagged.length + '): ' + flagged.slice(0, 15).join(', ') + (flagged.length > 15 ? ' and ' + (flagged.length - 15) + ' more' : '') + '. Read the Notes cell, then clear it.');
     } else lines.push('Needs your review: nothing.');
     lines.push('Confirmations waiting to be e-mailed: ' + waiting);
+    try {
+      var pr = partnerReport_(t).filter(function (r) { return r[0] !== '(direct)'; });
+      lines.push(pr.length
+        ? 'Partners (paid / all), see the Partners tab: ' + pr.slice(0, 10).map(function (r) { return r[0] + ' ' + r[2] + '/' + r[1]; }).join(', ') + (pr.length > 10 ? ' and ' + (pr.length - 10) + ' more' : '')
+        : 'Partners: no sign-ups from partner links yet.');
+    } catch (err) { lines.push('Partners: the Partners tab could not be updated.'); }
   } catch (err) {
     attention = true;
     lines.push('Registrations: the sheet could not be read (' + (err && err.message === 'schema_mismatch' ? 'a column was renamed or removed: schema_mismatch' : 'error') + '). Check the Registrations tab headers.');
