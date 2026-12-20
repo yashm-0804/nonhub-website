@@ -75,7 +75,7 @@ var CONFIG = {
   MAX_BODY_BYTES: 8000
 };
 
-var VERSION = '2026-12-16.r5+s1';   // shown by GET ?action=count so the owner can see which Code.gs is live
+var VERSION = '2026-12-20.r6';   // shown by GET ?action=count so the owner can see which Code.gs is live
 
 // Column order of the Registrations tab (setupSheet writes these headers; writes find columns by exact name).
 var COLUMNS = [
@@ -127,6 +127,11 @@ var BACKUP_RE = /^Backup \d{4}-\d{2}-\d{2}$/;   // the ONLY tabs dailyBackup eve
 
 // Counters kept in one Script Property (JSON): events that need the owner's eyes, and what reconcilePayments did since the last digest.
 var OPS_KEY = 'OPS_STATE';
-var TRACKED_EVENTS = ['needs_review', 'schema_mismatch', 'amount_mismatch', 'quota_exhausted'];
+// Counted between digests and listed in the daily e-mail; any of them makes the subject "action needed".
+// The last four are unusual access: a wrong registration token (token_failed), an ID locked after repeated wrong tokens
+// (token_locked), someone guessing a person's lookup digits until that address is locked (rate_limited_email, also an
+// address registering too often) and the shared per-minute limit being hit by a flood (rate_limited_global).
+var TRACKED_EVENTS = ['needs_review', 'schema_mismatch', 'amount_mismatch', 'quota_exhausted',
+  'token_failed', 'token_locked', 'rate_limited_email', 'rate_limited_global'];
 
 var FLAG_RE = /refund|review|check|differs|Same email/i;   // the Notes lines this script writes for the owner to act on

@@ -11,7 +11,7 @@
 function partnerReport() { return runTrigger_('partners', partnerReport_); }
 function partnerReport_(t) {
   t = t || table_();
-  var by = {};
+  var by = Object.create(null);   // a code like 'constructor' must be counted like any other
   for (var i = 0; i < t.rows.length; i++) {
     var code = String(t.get(i, 'Partner') || '').toLowerCase();
     if (!PARTNER_RE.test(code)) code = '(direct)';

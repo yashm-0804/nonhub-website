@@ -77,7 +77,7 @@ var CONFIG = {
   MAX_BODY_BYTES: 8000
 };
 
-var VERSION = '2026-12-16.r5+s1';   // shown by GET ?action=count so the owner can see which Code.gs is live
+var VERSION = '2026-12-20.r6';   // shown by GET ?action=count so the owner can see which Code.gs is live
 
 // Column order of the Registrations tab (setupSheet writes these headers; writes find columns by exact name).
 var COLUMNS = [
@@ -129,7 +129,12 @@ var BACKUP_RE = /^Backup \d{4}-\d{2}-\d{2}$/;   // the ONLY tabs dailyBackup eve
 
 // Counters kept in one Script Property (JSON): events that need the owner's eyes, and what reconcilePayments did since the last digest.
 var OPS_KEY = 'OPS_STATE';
-var TRACKED_EVENTS = ['needs_review', 'schema_mismatch', 'amount_mismatch', 'quota_exhausted'];
+// Counted between digests and listed in the daily e-mail; any of them makes the subject "action needed".
+// The last four are unusual access: a wrong registration token (token_failed), an ID locked after repeated wrong tokens
+// (token_locked), someone guessing a person's lookup digits until that address is locked (rate_limited_email, also an
+// address registering too often) and the shared per-minute limit being hit by a flood (rate_limited_global).
+var TRACKED_EVENTS = ['needs_review', 'schema_mismatch', 'amount_mismatch', 'quota_exhausted',
+  'token_failed', 'token_locked', 'rate_limited_email', 'rate_limited_global'];
 
 var FLAG_RE = /refund|review|check|differs|Same email/i;   // the Notes lines this script writes for the owner to act on
 
@@ -487,17 +492,18 @@ function authed_(d) {
   if (ids === '*') {
     failKey = 'af:' + Math.floor(Date.now() / 60000);
     fails = Number(cache.get(failKey)) || 0;
-    if (fails >= CONFIG.AUTH_FAIL_MAX_PER_MINUTE) return { error: 'rate_limited' };
+    if (fails >= CONFIG.AUTH_FAIL_MAX_PER_MINUTE) { log_('auth', 'token_locked'); return { error: 'rate_limited' }; }
   } else {
     if (ids.indexOf(' ' + regId + ' ') < 0) return { error: 'not_found' };
     failKey = 'af:' + sha256_(regId);
     fails = Number(cache.get(failKey)) || 0;
-    if (fails >= CONFIG.AUTH_FAIL_MAX_PER_REG_PER_HOUR) return { error: 'rate_limited' };
+    if (fails >= CONFIG.AUTH_FAIL_MAX_PER_REG_PER_HOUR) { log_('auth', 'token_locked'); return { error: 'rate_limited' }; }
   }
   if (!t) t = table_();
   var i = t.find('Registration ID', regId);
   if (i < 0 || !safeEqual_(t.get(i, 'Token hash'), hash)) {
     cache.put(failKey, String(fails + 1), ids === '*' ? 120 : 3600);
+    log_('auth', 'token_failed');   // a real ID with the wrong token: never a normal visitor (their browser holds the token)
     return { error: 'not_found' };
   }
   cache.put(credKey_(regId), hash, CRED_CACHE_SECONDS);
@@ -1234,7 +1240,7 @@ function submitUtr_(regId, utr) {
 function partnerReport() { return runTrigger_('partners', partnerReport_); }
 function partnerReport_(t) {
   t = t || table_();
-  var by = {};
+  var by = Object.create(null);   // a code like 'constructor' must be counted like any other
   for (var i = 0; i < t.rows.length; i++) {
     var code = String(t.get(i, 'Partner') || '').toLowerCase();
     if (!PARTNER_RE.test(code)) code = '(direct)';

@@ -86,3 +86,23 @@ test("setupSheet adds the Partner column to a sheet that doesn't have it, keepin
   assert.equal(x["Partner"], "");
   assert.equal(x["Email sent at"], "2026-12-20 10:00:00");
 });
+
+test("a partner code named like an object property ('constructor') is counted like any other", () => {
+  const g = fresh();
+  reg(g, { partner: "constructor", email: "a@x.edu" });
+  reg(g, { partner: "constructor", email: "b@x.edu" });
+  const rows = JSON.parse(JSON.stringify(g.ctx.partnerReport()));
+  assert.deepEqual(rows.find((r) => r[0] === "constructor"), ["constructor", 2, 0, 0, 2, "https://nonhub.netlify.app/?p=constructor"]);
+});
+
+test("unusual access shows up in the daily e-mail: a wrong registration token is counted and marks the digest 'action needed'", () => {
+  const g = fresh();
+  g.state.owner = "owner@example.com";
+  const a = reg(g).body;
+  const bad = g.post({ action: "utr", registrationId: a.registrationId, token: "b".repeat(64), utr: "412345678901" }).body;
+  assert.equal(bad.ok, false);
+  g.ctx.dailyDigest();
+  const m = lastMail(g);
+  assert.match(m.subject, /action needed/);
+  assert.match(m.body, /token_failed 1/);
+});
