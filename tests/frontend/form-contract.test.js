@@ -28,9 +28,12 @@ for (const name of ["degree", "year"]) {
   });
 }
 
-test("track radio values match the server", () => {
+test("the single-session form sends one fixed track the server accepts (no track choice shown)", () => {
   const vals = [...html.matchAll(/name="track" value="([^"]+)"/g)].map((m) => m[1]);
-  assert.deepEqual(vals, CHOICES.track.slice());
+  assert.deepEqual(vals, ["Engineer"]);
+  assert.match(html, /<input type="hidden" name="track" value="Engineer" \/>/);
+  assert.ok(CHOICES.track.includes("Engineer"), "the server must still accept Engineer");
+  assert.doesNotMatch(html, /type="radio" name="track"/);
 });
 
 test("every field the server validates exists in the form", () => {

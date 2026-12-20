@@ -46,16 +46,19 @@ window.NON_HUB = {
 
   event: {
     name: "NON HUB",
+    title: "Tech Workshop",                       // the session name shown on the site, the payment step and the calendar
+    timeTBA: true,                                // true until the start time is fixed: countdown shows days, calendar is all-day
     // ISO times with the IST offset. Used for the countdown and "Add to calendar".
-    // Date confirmed: Saturday 2 January 2027 (Tech Workshop with Saurabh Tiwari). Start/end TIMES are still placeholders.
-    startISO: "2027-01-02T10:00:00+05:30", // time PLACEHOLDER
-    endISO: "2027-01-02T17:30:00+05:30", // time PLACEHOLDER
+    // Date confirmed: Saturday 2 January 2027 (Tech Workshop with Saurabh Tiwari). The time is not fixed yet:
+    // when it is, set startISO/endISO to the real times, timeLabel to e.g. "6:00 – 8:00 PM IST", and timeTBA: false.
+    startISO: "2027-01-02T00:00:00+05:30",
+    endISO: "2027-01-02T23:59:00+05:30",
     dateLabel: "Sat, 2 Jan 2027",
-    timeLabel: "10:00 AM – 5:30 PM IST", // PLACEHOLDER
+    timeLabel: "Time announced soon",
     venue: "Online · joining link sent after registration",
     city: "Online",
     fee: "₹499", // PLACEHOLDER
-    feeNote: "One-time fee · includes all live sessions and a certificate" // PLACEHOLDER
+    feeNote: "One-time fee for the live online Tech Workshop"
   },
 
   // The Masters (mentors). One Master shows as a large featured card; two or more show as a row of cards.

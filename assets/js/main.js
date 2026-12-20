@@ -213,6 +213,23 @@
     var start = new Date(EV.startISO).getTime();
     var end = EV.endISO ? new Date(EV.endISO).getTime() : start;
     var pad = function (n) { return String(n).padStart(2, "0"); };
+    // While the start time isn't announced (event.timeTBA), count whole days to the date instead of d/h/m
+    // to a made-up hour: "13 days to go", then "Today" on the day.
+    if (EV.timeTBA) {
+      var dayTick = function () {
+        var now = Date.now(), days = Math.ceil((start - now) / 86400000);
+        cds.forEach(function (cd) {
+          var n = cd.querySelector(".cd-n"), label = cd.querySelector("[data-cd-label]");
+          cd.classList.toggle("is-over", now > end);
+          if (now > end) { if (label) label.textContent = "That's a wrap. See you at the next one"; if (n) n.textContent = ""; return; }
+          if (label) label.textContent = days > 0 ? "" : "It's today";
+          if (n) n.textContent = days > 1 ? days + " days to go" : days === 1 ? "Tomorrow" : (EV.timeLabel || "Today");
+        });
+      };
+      dayTick();
+      setInterval(dayTick, 60000);
+      cds = [];
+    }
     var tick = function () {
       var now = Date.now(), diff = Math.max(Math.floor((start - now) / 1000), 0);
       var vals = { d: pad(Math.floor(diff / 86400)), h: pad(Math.floor(diff % 86400 / 3600)), m: pad(Math.floor(diff % 3600 / 60)) };
@@ -224,7 +241,7 @@
       });
       return now < start;
     };
-    if (tick()) { var iv = setInterval(function () { if (!tick()) clearInterval(iv); }, 15000); }
+    if (cds.length && tick()) { var iv = setInterval(function () { if (!tick()) clearInterval(iv); }, 15000); }
   }
 
   /* Exposed for the confirmation page and for testing */

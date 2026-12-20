@@ -177,7 +177,7 @@
     var s = session;
     $("payRef").textContent = s.registrationId;
     $("payName").textContent = s.name;
-    $("payTrack").textContent = s.track;
+    $("payTrack").textContent = ((window.NON_HUB || {}).event || {}).title || s.track;
     $("payAmount").textContent = rupees(s.amount);
     $("payBtnAmount").textContent = rupees(s.amount);
     $("upiAmount").textContent = rupees(s.amount);

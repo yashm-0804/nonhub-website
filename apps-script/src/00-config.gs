@@ -53,6 +53,7 @@ var CONFIG = {
   SEAT_LIMIT: 0,                  // 0 = no limit (NON HUB is online). Set a number to cap registrations.
   FEE_INR: 499,                   // the ONLY price that counts: the browser never sets it
   EVENT_NAME: 'NON HUB',
+  SESSION_NAME: 'Tech Workshop with Saurabh Tiwari (Sat, 2 Jan 2027, online)',   // named in the confirmation e-mail
   ENABLE_UPI: true,               // manual UPI: person pays, enters the UTR, you mark the row Verified
   REGISTER_MAX_PER_EMAIL_PER_HOUR: 5,
   REGISTER_MAX_PER_MINUTE: 60,    // global; load.md: a 500-person rush is about 50/min. Above ~60 the single script lock collapses anyway

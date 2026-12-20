@@ -61,8 +61,8 @@ function confirmationMail_(to, first, id, track) {
     body: 'Hi ' + first + ',\n\n' +
       'Your place at ' + CONFIG.EVENT_NAME + ' (online) is confirmed.\n' +
       'Registration ID: ' + id + '\n' +
-      'Track: ' + track + '\n\n' +
-      'The joining link and the WhatsApp group link will follow before the event.\n' +
+      'Session: ' + CONFIG.SESSION_NAME + '\n\n' +
+      'The exact time, the joining link and the WhatsApp group link will follow before the event.\n' +
       'Keep this registration ID handy.\n\n' +
       'Nexus of Nerds'
   };
