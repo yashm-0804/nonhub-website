@@ -106,3 +106,7 @@ Students agree on the register form to **event messages only** (confirmation, jo
 
 The first request to a newly deployed Apps Script version can take ~20 s (cold start; seen on staging 2026-12-18). Right after "Deploy → new version", open the web app URL once (or `curl -sL "<web app URL>"`) and check it returns the new `version`, so the first student doesn't wait. The site waits up to 35 s per request; if a request still times out, the registration may have gone through — the page tells people to check their status before trying again, and a second attempt with the same email is flagged in the Sheet ("Same email as NH-…").
 
+## Partner column (added 2026-12-20)
+
+The backend that records community partners adds a **Partner** column. After pasting the new `Code.gs`, run `setupSheet` once (it moves existing data into the new layout and keeps a backup tab), then deploy the new version. `partnerReport` creates the **Partners** tab on first run.
+

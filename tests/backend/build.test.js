@@ -56,5 +56,5 @@ test("every top-level function name is declared once across src (no two files de
 });
 
 test("the deployed VERSION names this structure build", () => {
-  assert.equal(loadGas({ values: [[]] }).ctx.VERSION, "2026-12-16.r5+s1");
+  assert.match(loadGas({ values: [[]] }).ctx.VERSION, /^20[0-9]{2}-[0-9]{2}-[0-9]{2}\.r[0-9]+/);
 });

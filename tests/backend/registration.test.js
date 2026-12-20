@@ -56,8 +56,8 @@ test("register: only the short form's fields are stored; extra keys sent by a cl
   assert.equal(x["Track"], "Engineer");
   assert.equal(x["Status"], "Pending payment");
   assert.equal(x["Notes"], "");
-  assert.deepEqual(JSON.parse(JSON.stringify(g.ctx.COLUMNS.slice(0, 11))), ["Registration ID", "Created at", "Status", "Full name", "Email",
-    "WhatsApp phone", "College", "Degree", "Year of study", "Track", "Agreed to terms"]);
+  assert.deepEqual(JSON.parse(JSON.stringify(g.ctx.COLUMNS.slice(0, 12))), ["Registration ID", "Created at", "Status", "Full name", "Email",
+    "WhatsApp phone", "College", "Degree", "Year of study", "Track", "Partner", "Agreed to terms"]);
 });
 
 test("register: Indian mobile numbers are normalised (+91, 0 prefix, spaces) and others rejected", () => {

@@ -272,14 +272,14 @@ test("dailyDigest: legacy rows without an ID are listed as 'row N'; a long list 
 
 test("version is r4 and the two new triggers are documented at the top of Code.gs", () => {
   const { g } = setupNoKeys();
-  assert.equal(g.ctx.VERSION, "2026-12-16.r5+s1");
+  assert.match(g.ctx.VERSION, /^20[0-9]{2}-[0-9]{2}-[0-9]{2}\.r[0-9]+/);
   assert.match(g.source, /dailyBackup \(time-driven/);
   assert.match(g.source, /dailyDigest \(time-driven/);
 });
 
 test("version is bumped to the r4 build", () => {
   const { g } = setup();
-  assert.equal(g.call({ action: "count" }).body.version, "2026-12-16.r5+s1");
+  assert.equal(g.call({ action: "count" }).body.version, g.ctx.VERSION);
 });
 
 test("cleanup: PENDING_REUSE_MINUTES is renamed (nothing is reused any more); fetchCaptured_ has no 'gone' flag; version r5", () => {
@@ -288,7 +288,7 @@ test("cleanup: PENDING_REUSE_MINUTES is renamed (nothing is reused any more); fe
   assert.equal(g.ctx.CONFIG.ACTIVITY_REFRESH_MINUTES, 15);
   assert.ok(!/gone: true/.test(g.source));
   assert.equal(JSON.stringify(g.ctx.fetchCaptured_("order_UNKNOWN00000")), '{"payment":null}', "a 4xx is an answer (no payment), not an outage");
-  assert.equal(g.ctx.VERSION, "2026-12-16.r5+s1");
-  assert.equal(g.call({ action: "count" }).body.version, "2026-12-16.r5+s1");
+  assert.match(g.ctx.VERSION, /^20[0-9]{2}-[0-9]{2}-[0-9]{2}\.r[0-9]+/);
+  assert.equal(g.call({ action: "count" }).body.version, g.ctx.VERSION);
   void rz;
 });

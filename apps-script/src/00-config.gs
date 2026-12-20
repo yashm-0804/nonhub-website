@@ -75,16 +75,21 @@ var CONFIG = {
   MAX_BODY_BYTES: 8000
 };
 
-var VERSION = '2026-12-16.r5+s1';   // shown by GET ?action=count so the owner can see which Code.gs is live
+var VERSION = '2026-12-20.r6';   // shown by GET ?action=count so the owner can see which Code.gs is live
 
 // Column order of the Registrations tab (setupSheet writes these headers; writes find columns by exact name).
 var COLUMNS = [
   'Registration ID', 'Created at', 'Status', 'Full name', 'Email', 'WhatsApp phone',
-  'College', 'Degree', 'Year of study', 'Track', 'Agreed to terms',
+  'College', 'Degree', 'Year of study', 'Track', 'Partner', 'Agreed to terms',
   'Payment method', 'Amount (INR)', 'Razorpay order ID', 'Razorpay payment ID', 'UPI transaction ID (UTR)',
   'Paid at', 'Email sent at', 'Token hash', 'Notes'
 ];
 // Header names older versions of the sheet used. setupSheet maps them onto today's COLUMNS when it migrates.
+// Community-partner tracking: a partner link is SITE_URL + '/?p=<code>'. A code is 2-40 lowercase letters, digits or
+// hyphens, starting with a letter or digit. Anything else is dropped (attribution is optional and never blocks a sign-up).
+var SITE_URL = 'https://nonhub.netlify.app';
+var PARTNER_RE = /^[a-z0-9][a-z0-9-]{1,39}$/;
+var PARTNERS_TAB = 'Partners';   // rebuilt by partnerReport() and every dailyDigest: sign-ups per partner
 var LEGACY_HEADERS = { 'timestamp': 'Created at', 'name': 'Full name', 'phone': 'WhatsApp phone' };
 // No whitespace, comma, semicolon, quote or angle bracket anywhere: the address goes straight into MailApp's `to`.
 // The first character cannot be = + - (a formula-like start: never a real mailbox, and the cell would need escaping).
@@ -122,6 +127,12 @@ var BACKUP_RE = /^Backup \d{4}-\d{2}-\d{2}$/;   // the ONLY tabs dailyBackup eve
 
 // Counters kept in one Script Property (JSON): events that need the owner's eyes, and what reconcilePayments did since the last digest.
 var OPS_KEY = 'OPS_STATE';
-var TRACKED_EVENTS = ['needs_review', 'schema_mismatch', 'amount_mismatch', 'quota_exhausted'];
+// Counted between digests and listed in the daily e-mail; any of them makes the subject "action needed".
+// The last four are unusual access: a wrong registration token (token_failed), an ID locked after repeated wrong tokens
+// (token_locked), someone guessing a person's lookup digits until that address is locked (rate_limited_email, also an
+// address registering too often) and the shared per-minute limit being hit by a flood (rate_limited_global).
+var TRACKED_EVENTS = ['needs_review', 'schema_mismatch', 'amount_mismatch', 'quota_exhausted',
+  'token_failed', 'token_locked', 'rate_limited_email', 'rate_limited_global'];
 
-var FLAG_RE = /refund|review|check|differs|Same email/i;   // the Notes lines this script writes for the owner to act on
+var FLAG_RE = /refund|review|check|differs|Same email/i;
+var MONEY_FLAG_RE = /refund|Second payment|differs|Authorized|amount/i;   // the flags that involve money: listed first in the digest   // the Notes lines this script writes for the owner to act on

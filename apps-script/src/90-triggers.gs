@@ -229,15 +229,26 @@ function dailyDigest_() {
     for (var i = 0; i < t.rows.length; i++) {
       var cs = canonStatus_(t.get(i, 'Status')) || 'Other';
       by[cs] = (by[cs] || 0) + 1;
-      if (FLAG_RE.test(t.get(i, 'Notes'))) flagged.push(t.get(i, 'Registration ID') || 'row ' + (i + 2));
+      var note = t.get(i, 'Notes');
+      if (FLAG_RE.test(note)) flagged.push({ id: t.get(i, 'Registration ID') || 'row ' + (i + 2), money: MONEY_FLAG_RE.test(note) });
       if (CONFIG.SEND_CONFIRMATION_EMAIL && (cs === 'Paid' || cs === 'Verified') && !emailDone_(t.get(i, 'Email sent at')) && EMAIL_RE.test(t.get(i, 'Email'))) waiting++;
     }
     lines.push('Registrations (' + t.rows.length + '): ' + STATUSES.concat(['Other']).map(function (k) { return k + ' ' + (by[k] || 0); }).join(', '));
     if (flagged.length) {
       attention = true;
-      lines.push('Needs your review (' + flagged.length + '): ' + flagged.slice(0, 15).join(', ') + (flagged.length > 15 ? ' and ' + (flagged.length - 15) + ' more' : '') + '. Read the Notes cell, then clear it.');
+      // Money flags (refunds, second payments, wrong amounts, uncaptured payments) are listed first and counted on their own,
+      // so a flood of "Same email" flags can never push them out of the e-mail.
+      var money = flagged.filter(function (f) { return f.money; }), ids = money.concat(flagged.filter(function (f) { return !f.money; })).map(function (f) { return f.id; });
+      if (money.length) lines.push('PAYMENT FLAGS (' + money.length + '): ' + money.slice(0, 15).map(function (f) { return f.id; }).join(', ') + (money.length > 15 ? ' and ' + (money.length - 15) + ' more' : '') + '. Check these first.');
+      lines.push('Needs your review (' + flagged.length + '): ' + ids.slice(0, 15).join(', ') + (ids.length > 15 ? ' and ' + (ids.length - 15) + ' more' : '') + '. Read the Notes cell, then clear it.');
     } else lines.push('Needs your review: nothing.');
     lines.push('Confirmations waiting to be e-mailed: ' + waiting);
+    try {
+      var pr = partnerReport_(t).filter(function (r) { return r[0] !== '(direct)'; });
+      lines.push(pr.length
+        ? 'Partners (paid / all), see the Partners tab: ' + pr.slice(0, 10).map(function (r) { return r[0] + ' ' + r[2] + '/' + r[1]; }).join(', ') + (pr.length > 10 ? ' and ' + (pr.length - 10) + ' more' : '')
+        : 'Partners: no sign-ups from partner links yet.');
+    } catch (err) { lines.push('Partners: the Partners tab could not be updated.'); }
   } catch (err) {
     attention = true;
     lines.push('Registrations: the sheet could not be read (' + (err && err.message === 'schema_mismatch' ? 'a column was renamed or removed: schema_mismatch' : 'error') + '). Check the Registrations tab headers.');

@@ -105,6 +105,8 @@ function createRegistration_(f, key, tokenIn) {
       'Agreed to terms': 'Yes',
       'Amount (INR)': String(CONFIG.FEE_INR), 'Token hash': sha256_(token)
     };
+    // Partner attribution: recorded on a new row; an edit only fills it in if the row has none yet (never overwritten).
+    if (f.partner && (ownRow < 0 || !t.get(ownRow, 'Partner'))) values['Partner'] = f.partner;
     var regId;
     if (ownRow >= 0) {
       // Never touches 'Razorpay order ID': one registration keeps one Razorpay order for its whole life.

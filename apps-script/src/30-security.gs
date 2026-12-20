@@ -61,17 +61,18 @@ function authed_(d) {
   if (ids === '*') {
     failKey = 'af:' + Math.floor(Date.now() / 60000);
     fails = Number(cache.get(failKey)) || 0;
-    if (fails >= CONFIG.AUTH_FAIL_MAX_PER_MINUTE) return { error: 'rate_limited' };
+    if (fails >= CONFIG.AUTH_FAIL_MAX_PER_MINUTE) { log_('auth', 'token_locked'); return { error: 'rate_limited' }; }
   } else {
     if (ids.indexOf(' ' + regId + ' ') < 0) return { error: 'not_found' };
     failKey = 'af:' + sha256_(regId);
     fails = Number(cache.get(failKey)) || 0;
-    if (fails >= CONFIG.AUTH_FAIL_MAX_PER_REG_PER_HOUR) return { error: 'rate_limited' };
+    if (fails >= CONFIG.AUTH_FAIL_MAX_PER_REG_PER_HOUR) { log_('auth', 'token_locked'); return { error: 'rate_limited' }; }
   }
   if (!t) t = table_();
   var i = t.find('Registration ID', regId);
   if (i < 0 || !safeEqual_(t.get(i, 'Token hash'), hash)) {
     cache.put(failKey, String(fails + 1), ids === '*' ? 120 : 3600);
+    log_('auth', 'token_failed');   // a real ID with the wrong token: never a normal visitor (their browser holds the token)
     return { error: 'not_found' };
   }
   cache.put(credKey_(regId), hash, CRED_CACHE_SECONDS);

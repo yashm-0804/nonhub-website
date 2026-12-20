@@ -3,13 +3,23 @@
   var C = window.NON_HUB || {};
   var EV = C.event || {};
   // store.js / api.js are shared modules; if one failed to load, keep the page working without them.
-  var Store = window.NonHubStore || { getMotion: function () { return null; }, setMotion: function () {}, getCount: function () { return null; }, setCount: function () {} };
+  var Store = window.NonHubStore || { getMotion: function () { return null; }, setMotion: function () {}, getCount: function () { return null; }, setCount: function () {}, capturePartner: function () { return ""; } };
   var Api = window.NonHubApi || { get: function () { return Promise.reject(new Error("network")); } };
   var reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   function $all(sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); }
   function get(obj, path) { return path.split(".").reduce(function (o, k) { return o == null ? undefined : o[k]; }, obj); }
   function fmt(n) { return Number(n).toLocaleString("en-IN"); }
+
+  /* ---------- Community partner tracking link (?p=<code>) ---------- */
+  // Remember which community sent this visitor (store.js keeps it 30 days), then tidy the address bar so the code
+  // isn't copied along when the visitor shares the page.
+  try {
+    if (Store.capturePartner(location.search) && window.history && history.replaceState) {
+      var q = location.search.replace(/([?&])p=[^&#]*&?/, "$1").replace(/[?&]$/, "");
+      history.replaceState(null, "", location.pathname + q + location.hash);
+    }
+  } catch (e) {}
 
   /* ---------- Fill text from config ---------- */
   $all("[data-config]").forEach(function (el) {

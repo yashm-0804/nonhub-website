@@ -124,13 +124,33 @@ function loadGas(opts) {
       flush() { state.flushes++; state.events.push("flush"); },
       getActiveSpreadsheet() {
         const wrap = (tab) => {
-          const w = { getName() { return tab.name; }, isSheetHidden() { return tab.hidden; }, getLastRow() { return tab.values.length; }, _tab: tab };
+          const w = {
+            getName() { return tab.name; }, isSheetHidden() { return tab.hidden; }, getLastRow() { return tab.values.length; }, _tab: tab,
+            // Report tabs (e.g. Partners) are written like real sheets: clear, then a block of values.
+            clearContents() { tab.values = []; return w; },
+            setFrozenRows() { return w; },
+            getRange(r, c, nr, nc) {
+              const rg = {
+                setValues(vs) { vs.forEach((vr, a) => { while (tab.values.length < r + a) tab.values.push([]); vr.forEach((v, b) => { tab.values[r - 1 + a][c - 1 + b] = v; }); }); return rg; },
+                setFontWeight() { return rg; }
+              };
+              return rg;
+            }
+          };
           return w;
         };
+        // Like Sheets: an unknown name is null, except the main tab, which answers to its own name. Tests that never
+        // name the main tab still get it for any name that isn't a created tab (backwards compatible).
+        const reportTabs = new Set(["Partners"]);
         return {
           getSheets() { return [sheet].concat(state.tabs.map(wrap)); },
-          getSheetByName(n) { const t = state.tabs.find((x) => x.name === n); return t ? wrap(t) : sheet; },
-          insertSheet() { return sheet; },
+          getSheetByName(n) { const t = state.tabs.find((x) => x.name === n); return t ? wrap(t) : (reportTabs.has(n) ? null : sheet); },
+          insertSheet(n) {
+            if (!n || !reportTabs.has(n)) return sheet;
+            const tab = { name: n, values: [], hidden: false };
+            state.tabs.push(tab);
+            return wrap(tab);
+          },
           deleteSheet(s) {
             const k = state.tabs.indexOf(s && s._tab);
             if (k < 0) throw new Error("Cannot delete this sheet");   // the main tab (or a stranger) is never deletable here

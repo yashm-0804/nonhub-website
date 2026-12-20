@@ -145,6 +145,7 @@ function loadRegister(opts) {
   const timers = [];
   const store = {};
   if (opts.session) store.nonhub_reg_session = JSON.stringify(opts.session);
+  const local = Object.assign({}, opts.local || {});
   const responses = (opts.responses || []).slice();
   const doc = fakeEl("document");
   const ctx = {
@@ -155,6 +156,7 @@ function loadRegister(opts) {
     clearTimeout() {},
     location: { href: "" },
     sessionStorage: { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); }, removeItem: (k) => { delete store[k]; } },
+    localStorage: { getItem: (k) => (k in local ? local[k] : null), setItem: (k, v) => { local[k] = String(v); }, removeItem: (k) => { delete local[k]; } },
     document: Object.assign(doc, {
       getElementById: (id) => els[id] || null,
       querySelector: () => null,
