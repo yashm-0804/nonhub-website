@@ -21,10 +21,12 @@ test("dateLabel names the same day as startISO (weekday, day, month, year)", () 
   assert.equal(C.event.dateLabel, wd + ", " + ist.getUTCDate() + " " + mon + " " + ist.getUTCFullYear());
 });
 
-test("the static HTML date copies (shown before JavaScript runs) match dateLabel", () => {
+test("the static HTML copies (shown before JavaScript runs) match dateLabel, timeLabel and fee", () => {
   for (const p of ["index.html", "register.html"]) {
     const html = fs.readFileSync(path.join(ROOT, p), "utf8");
-    for (const m of html.matchAll(/data-config="event\.dateLabel">([^<]*)</g)) assert.equal(m[1], C.event.dateLabel, p);
+    for (const k of ["dateLabel", "timeLabel", "fee"]) {
+      for (const m of html.matchAll(new RegExp('data-config="event\\.' + k + '">([^<]*)<', "g"))) assert.equal(m[1], C.event[k], p + " " + k);
+    }
   }
 });
 
