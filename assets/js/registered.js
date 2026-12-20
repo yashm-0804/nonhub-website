@@ -7,19 +7,26 @@
   // Add to Google Calendar
   function gcal(iso) { return new Date(iso).toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, ""); }
   var cal = document.getElementById("calBtn");
+  // An all-day entry while the start time isn't announced (event.timeTBA); exact times once it is.
+  function ymd(iso, addDays) {
+    var d = new Date(new Date(iso).getTime() + 5.5 * 3600000 + (addDays || 0) * 86400000);
+    return d.toISOString().slice(0, 10).replace(/-/g, "");
+  }
   if (EV.startISO) {
+    var title = (EV.name || "NON HUB") + (EV.title ? " " + EV.title : "") + " · Nexus of Nerds";
     var p = new URLSearchParams({
       action: "TEMPLATE",
-      text: (EV.name || "NON HUB") + " — Nexus of Nerds mentorship",
-      dates: gcal(EV.startISO) + "/" + gcal(EV.endISO || EV.startISO),
-      details: "Online mentorship programme by Nexus of Nerds. The joining link comes by email. Bring your questions for the Masters. " + home,
+      text: title,
+      dates: EV.timeTBA ? ymd(EV.startISO) + "/" + ymd(EV.startISO, 1) : gcal(EV.startISO) + "/" + gcal(EV.endISO || EV.startISO),
+      details: "Live online " + (EV.title || "session") + " with Saurabh Tiwari (Senior Software Engineer, Walmart Global Tech India), by Nexus of Nerds. " +
+        (EV.timeTBA ? "The exact time and the joining link come by email. " : "The joining link comes by email. ") + home,
       location: EV.city || "Online"
     });
     cal.href = "https://calendar.google.com/calendar/render?" + p.toString();
   }
 
   // WhatsApp share
-  var msg = "I just registered for NON HUB by Nexus of Nerds, a mentorship programme where college students learn from founders and industry Masters. Join me: " + home;
+  var msg = "I just registered for the NON HUB Tech Workshop by Nexus of Nerds, live and online with Saurabh Tiwari, Senior Software Engineer at Walmart Global Tech India. Join me: " + home;
   document.getElementById("shareBtn").href = "https://wa.me/?text=" + encodeURIComponent(msg);
 
   // Calendar and share buttons ship hidden. They appear for the "paid" arrival (the URL can be typed by anyone, so this is

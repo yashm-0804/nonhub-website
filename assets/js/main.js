@@ -28,34 +28,41 @@
   });
 
   /* ---------- Masters (from config) ---------- */
+  // One Master → a large featured card (photo + name, role, company, date, online); several → a row of cards.
   var grid = document.getElementById("mastersGrid");
-  if (grid && Array.isArray(C.masters) && C.masters.length) {
+  var masters = Array.isArray(C.masters) ? C.masters.filter(function (m) { return m && m.name; }) : [];
+  if (grid && masters.length) {
     grid.textContent = "";
-    C.masters.forEach(function (m) {
-      if (!m || !m.name) return;
-      var card = document.createElement(m.link ? "a" : "div");
-      card.className = "master";
+    var single = masters.length === 1;
+    grid.classList.toggle("masters--single", single);
+    var tones = ["art-portrait--1", "art-portrait--2", "art-portrait--3", "art-portrait--4"];
+    function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; }
+    masters.forEach(function (m, i) {
+      var card = el(m.link ? "a" : "article", "master" + (single ? " master--feature" : ""));
       if (m.link) { card.href = m.link; card.target = "_blank"; card.rel = "noopener"; }
-      var tones = ["art-portrait--1", "art-portrait--2", "art-portrait--3", "art-portrait--4"];
-      var ph = document.createElement("div");
-      ph.className = "master__photo" + (m.photo ? "" : " art-portrait " + tones[grid.children.length % 4]);
+      var ph = el("div", "master__photo" + (m.photo ? "" : " art-portrait " + tones[i % 4]));
       if (m.photo) {
-        var img = document.createElement("img");
+        var img = el("img");
         img.src = m.photo; img.alt = m.name; img.loading = "lazy";
         ph.appendChild(img);
       } else {
-        var ini = document.createElement("span");
-        ini.className = "master__initials";
-        ini.textContent = m.name.split(/\s+/).map(function (w) { return w[0]; }).join("").slice(0, 2).toUpperCase();
-        ph.appendChild(ini);
+        ph.appendChild(el("span", "master__initials", m.name.split(/\s+/).map(function (w) { return w[0]; }).join("").slice(0, 2).toUpperCase()));
       }
-      var cap = document.createElement("h3");
-      cap.className = "master__cap";
-      var nm = document.createElement("span"); nm.className = "master__name"; nm.textContent = m.name;
-      cap.appendChild(nm);
-      if (m.role) { var r = document.createElement("span"); r.className = "master__role"; r.textContent = m.role; cap.appendChild(r); }
-      card.appendChild(ph); card.appendChild(cap);
-      if (m.focus) { var f = document.createElement("p"); f.className = "master__focus"; f.textContent = m.focus; card.appendChild(f); }
+      var body = el("div", "master__body");
+      if (m.session) body.appendChild(el("p", "master__session", m.session));
+      var cap = el("h3", "master__cap");
+      cap.appendChild(el("span", "master__name", m.name));
+      if (m.role) cap.appendChild(el("span", "master__role", m.role));
+      if (m.org) cap.appendChild(el("span", "master__org", m.org));
+      body.appendChild(cap);
+      if (m.focus) body.appendChild(el("p", "master__focus", m.focus));
+      if (single) {
+        var meta = el("ul", "master__meta");
+        if (EV.dateLabel) meta.appendChild(el("li", "", EV.dateLabel));
+        if (EV.city) meta.appendChild(el("li", "", EV.city));
+        if (meta.children.length) body.appendChild(meta);
+      }
+      card.appendChild(ph); card.appendChild(body);
       grid.appendChild(card);
     });
   }
@@ -206,6 +213,23 @@
     var start = new Date(EV.startISO).getTime();
     var end = EV.endISO ? new Date(EV.endISO).getTime() : start;
     var pad = function (n) { return String(n).padStart(2, "0"); };
+    // While the start time isn't announced (event.timeTBA), count whole days to the date instead of d/h/m
+    // to a made-up hour: "13 days to go", then "Today" on the day.
+    if (EV.timeTBA) {
+      var dayTick = function () {
+        var now = Date.now(), days = Math.ceil((start - now) / 86400000);
+        cds.forEach(function (cd) {
+          var n = cd.querySelector(".cd-n"), label = cd.querySelector("[data-cd-label]");
+          cd.classList.toggle("is-over", now > end);
+          if (now > end) { if (label) label.textContent = "That's a wrap. See you at the next one"; if (n) n.textContent = ""; return; }
+          if (label) label.textContent = days > 0 ? "" : "It's today";
+          if (n) n.textContent = days > 1 ? days + " days to go" : days === 1 ? "Tomorrow" : (EV.timeLabel || "Today");
+        });
+      };
+      dayTick();
+      setInterval(dayTick, 60000);
+      cds = [];
+    }
     var tick = function () {
       var now = Date.now(), diff = Math.max(Math.floor((start - now) / 1000), 0);
       var vals = { d: pad(Math.floor(diff / 86400)), h: pad(Math.floor(diff % 86400 / 3600)), m: pad(Math.floor(diff % 3600 / 60)) };
@@ -217,7 +241,7 @@
       });
       return now < start;
     };
-    if (tick()) { var iv = setInterval(function () { if (!tick()) clearInterval(iv); }, 15000); }
+    if (cds.length && tick()) { var iv = setInterval(function () { if (!tick()) clearInterval(iv); }, 15000); }
   }
 
   /* Exposed for the confirmation page and for testing */

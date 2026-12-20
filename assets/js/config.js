@@ -46,22 +46,32 @@ window.NON_HUB = {
 
   event: {
     name: "NON HUB",
+    title: "Tech Workshop",                       // the session name shown on the site, the payment step and the calendar
+    timeTBA: true,                                // true until the start time is fixed: countdown shows days, calendar is all-day
     // ISO times with the IST offset. Used for the countdown and "Add to calendar".
-    startISO: "2027-01-17T10:00:00+05:30", // PLACEHOLDER
-    endISO: "2027-01-17T17:30:00+05:30", // PLACEHOLDER
-    dateLabel: "Sun, 17 Jan 2027", // PLACEHOLDER
-    timeLabel: "10:00 AM – 5:30 PM IST", // PLACEHOLDER
+    // Date confirmed: Saturday 2 January 2027 (Tech Workshop with Saurabh Tiwari). The time is not fixed yet:
+    // when it is, set startISO/endISO to the real times, timeLabel to e.g. "6:00 – 8:00 PM IST", and timeTBA: false.
+    startISO: "2027-01-02T00:00:00+05:30",
+    endISO: "2027-01-02T23:59:00+05:30",
+    dateLabel: "Sat, 2 Jan 2027",
+    timeLabel: "Time announced soon",
     venue: "Online · joining link sent after registration",
     city: "Online",
     fee: "₹499", // PLACEHOLDER
-    feeNote: "One-time fee · includes all live sessions and a certificate" // PLACEHOLDER
+    feeNote: "One-time fee for the live online Tech Workshop"
   },
 
-  // The Masters (mentors). Leave empty to show "revealing soon" cards.
-  // photo is optional: a path like "assets/img/masters/asha.jpg" or a full URL.
-  // Example:
-  // { name: "Full Name", role: "Founder & CEO, Company", focus: "Fundraising · Product", photo: "", link: "https://linkedin.com/in/..." }
-  masters: [],
+  // The Masters (mentors). One Master shows as a large featured card; two or more show as a row of cards.
+  // Fields: name, role, org (company), session (eyebrow, e.g. "Tech Workshop"), photo (path or URL), optional focus and link.
+  masters: [
+    {
+      name: "Saurabh Tiwari",
+      role: "Senior Software Engineer",
+      org: "Walmart Global Tech India",
+      session: "Tech Workshop",
+      photo: "assets/img/masters/saurabh-tiwari.jpg"
+    }
+  ],
 
   contact: {
     email: "", // e.g. "hello@nexusofnerds.in" — hidden when empty. Also shown on contact.html, privacy.html, refund.html.

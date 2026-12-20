@@ -5,11 +5,11 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://checkout.razorpay.com https://cdn.razorpay.com; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: https:; connect-src 'self' https://script.google.com https://script.googleusercontent.com https://api.razorpay.com https://lumberjack.razorpay.com; frame-src https://api.razorpay.com https://checkout.razorpay.com; object-src 'none'; base-uri 'self'; form-action 'self'" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Register — NON HUB</title>
-  <meta name="description" content="Register for NON HUB, a one-day online mentorship programme for college students by Nexus of Nerds." />
+  <meta name="description" content="Register for the NON HUB Tech Workshop with Saurabh Tiwari, Senior Software Engineer at Walmart Global Tech India. Online, Sat, 2 Jan 2027." />
   <link rel="canonical" href="https://nonhub.netlify.app/register.html" />
   <meta property="og:type" content="website" />
   <meta property="og:title" content="Register for NON HUB" />
-  <meta property="og:description" content="Register for NON HUB, a one-day online mentorship programme for college students by Nexus of Nerds." />
+  <meta property="og:description" content="Register for the NON HUB Tech Workshop with Saurabh Tiwari, Senior Software Engineer at Walmart Global Tech India. Online, Sat, 2 Jan 2027." />
   <meta property="og:url" content="https://nonhub.netlify.app/register.html" />
   <meta property="og:image" content="https://nonhub.netlify.app/assets/img/nonhub-og.jpg" />
   <meta name="theme-color" content="#081C10" />
@@ -41,12 +41,13 @@
       <!-- ============ Event summary ============ -->
       <aside class="reg__aside" aria-label="Event summary">
         <p class="pill"><span class="pill__dot"></span>Registration</p>
-        <h1 class="reg__title">Register for <span class="hl">NON HUB</span></h1>
+        <h1 class="reg__title">Register for the <span class="hl">Tech Workshop</span></h1>
         <dl class="reg__facts">
-          <div><dt>Date</dt><dd data-config="event.dateLabel">Sun, 17 Jan 2027</dd></div>
-          <div><dt>Time</dt><dd data-config="event.timeLabel">10:00 AM – 5:30 PM IST</dd></div>
+          <div><dt>Date</dt><dd data-config="event.dateLabel">Sat, 2 Jan 2027</dd></div>
+          <div><dt>Mentor</dt><dd>Saurabh Tiwari <small>Senior Software Engineer, Walmart Global Tech India</small></dd></div>
+          <div><dt>Time</dt><dd data-config="event.timeLabel">Time announced soon</dd></div>
           <div><dt>Where</dt><dd data-config="event.venue">Online · joining link sent after registration</dd></div>
-          <div><dt>Fee</dt><dd><span data-config="event.fee">₹499</span> <small data-config="event.feeNote">One-time fee · includes all live sessions and a certificate</small></dd></div>
+          <div><dt>Fee</dt><dd><span data-config="event.fee">₹499</span> <small data-config="event.feeNote">One-time fee for the live online Tech Workshop</small></dd></div>
         </dl>
         <div class="counter" aria-live="polite">
           <p class="counter__row" data-hide-zero hidden><span class="live-dot" aria-hidden="true"></span><b class="counter__num" data-counter>0</b> students registered so far</p>
@@ -116,17 +117,8 @@
             </div>
           </fieldset>
 
-          <fieldset class="reg__group">
-            <legend>Track</legend>
-            <div class="field" role="radiogroup" aria-labelledby="l-track" aria-describedby="e-track">
-              <p class="field__label" id="l-track">Which track do you want to join?</p>
-              <div class="choice">
-                <label class="choice__opt"><input type="radio" name="track" value="Entrepreneur" required /><span><b>Entrepreneur</b><small>Build and test a startup idea</small></span></label>
-                <label class="choice__opt"><input type="radio" name="track" value="Engineer" /><span><b>Engineer</b><small>Internships, jobs and skills</small></span></label>
-              </div>
-              <p class="field__err" id="e-track"></p>
-            </div>
-          </fieldset>
+          <!-- One session (Tech Workshop): every registration is recorded under the Engineer track the backend expects. -->
+          <input type="hidden" name="track" value="Engineer" />
 
           <details class="reg__terms">
             <summary>Terms and refund policy</summary>
@@ -146,7 +138,7 @@
           <dl class="reg__summary">
             <div><dt>Registration ID</dt><dd id="payRef">—</dd></div>
             <div><dt>Name</dt><dd id="payName">—</dd></div>
-            <div><dt>Track</dt><dd id="payTrack">—</dd></div>
+            <div><dt>Session</dt><dd id="payTrack">—</dd></div>
             <div class="reg__total"><dt>Total</dt><dd id="payAmount">₹499</dd></div>
           </dl>
 
