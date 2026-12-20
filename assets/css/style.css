@@ -257,6 +257,28 @@ a.master:hover .master__photo img { transform: scale(1.03); }
 .master__name { display: block; font: 600 1.15rem/1.25 var(--font); letter-spacing: -.01em; }
 .master__role { display: block; margin-top: 2px; font-size: .9rem; font-weight: 500; color: var(--text-dim); }
 .master__focus { display: block; margin-top: 4px; font-size: .88rem; color: var(--lime); }
+.master__org { display: block; margin-top: 2px; font-size: .9rem; font-weight: 600; color: var(--lime); }
+
+/* one Master: a featured card. The photo is toned into the site's greens (full colour on hover/focus),
+   so any poster background behind the person doesn't clash with the dark-green design. */
+.masters--single { grid-template-columns: 1fr; }
+.master--feature { display: grid; grid-template-columns: minmax(0, 340px) minmax(0, 1fr); gap: clamp(24px, 4vw, 56px); align-items: center;
+  padding: clamp(14px, 1.6vw, 20px); border: 1px solid var(--line); border-radius: 24px; background: rgba(255,255,255,.03); }
+.master--feature .master__photo { aspect-ratio: 4 / 5; border-radius: 16px; background: #0E3A20; }
+.master--feature .master__photo img { filter: grayscale(1) contrast(1.25) brightness(.66); transition: filter .6s var(--ease), transform .6s var(--ease); }
+.master--feature .master__photo::before { content: ""; position: absolute; inset: 0; z-index: 1; pointer-events: none; background: #2E8A45; mix-blend-mode: color; opacity: .8; transition: opacity .6s var(--ease); }
+.master--feature:hover .master__photo img, .master--feature:focus-within .master__photo img { filter: none; }
+.master--feature:hover .master__photo::before, .master--feature:focus-within .master__photo::before { opacity: 0; }
+.master__body { min-width: 0; padding-right: clamp(0px, 2vw, 24px); }
+.master__session { display: inline-flex; align-items: center; gap: 10px; font-size: .78rem; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: var(--lime); }
+.master__session::before { content: ""; width: 18px; height: 2px; background: currentColor; }
+.master--feature .master__cap { margin-top: 14px; }
+.master--feature .master__name { font: 400 clamp(2.6rem, 6vw, 5rem)/.92 var(--font-display); text-transform: uppercase; letter-spacing: .005em; }
+.master--feature .master__role { margin-top: 18px; font-size: clamp(1rem, 1.4vw, 1.15rem); color: var(--text); }
+.master--feature .master__org { font-size: clamp(1rem, 1.4vw, 1.15rem); }
+.master__meta { display: flex; flex-wrap: wrap; gap: 8px; margin: 24px 0 0; padding: 0; list-style: none; }
+.master__meta li { padding: 6px 14px; border: 1px solid var(--line-strong); border-radius: 999px; font-size: .88rem; font-weight: 600; color: var(--text-dim); }
+@media (prefers-reduced-motion: reduce) { .master--feature .master__photo img, .master--feature .master__photo::before { transition: none; } }
 
 /* the contrasting lime panel with the accordion */
 .panel { background: var(--lime); color: var(--ink); border-radius: 28px; padding: clamp(28px, 4.4vw, 60px); }
@@ -380,6 +402,9 @@ a.master:hover .master__photo img { transform: scale(1.03); }
   .stats div { padding: 0 14px; }
   .masters { grid-template-columns: 1fr; gap: 28px; }
   .master__photo { aspect-ratio: 16 / 9; }
+  .master--feature { grid-template-columns: 1fr; gap: 20px; }
+  .master--feature .master__photo { aspect-ratio: 4 / 5; max-width: 420px; width: 100%; }
+  .master__body { padding: 0 4px 8px; }
   .stats dt { font-size: clamp(2rem, 8vw, 2.6rem); }
   .offer__tags { flex-wrap: wrap; gap: 8px 14px; }
   .offer__tags span, .offer__tags span:last-child { flex: 0 0 auto; }

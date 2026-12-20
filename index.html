@@ -47,7 +47,7 @@
         <svg class="brand__mark" viewBox="0 0 585 332" aria-hidden="true"><defs><clipPath id="nm-clip"><rect width="585" height="332"/></clipPath></defs><g clip-path="url(#nm-clip)" fill="none" stroke="currentColor" stroke-width="36" stroke-miterlimit="10"><path d="M362-22 176 316 26 166 168 20v162l194-204"/><path d="M362-22 176 316 26 166 168 20v162l194-204" transform="rotate(180 292.5 166)"/></g></svg>
         <span class="brand__word">NON HUB<b>.</b></span>
       </a>
-      <p class="nav__where"><span data-config="event.dateLabel">Sun, 17 Jan 2027</span><span class="nav__time"><span data-config="event.fee">₹499</span> · <span data-config="event.city">Offline · India</span></span></p>
+      <p class="nav__where"><span data-config="event.dateLabel">Sat, 2 Jan 2027</span><span class="nav__time"><span data-config="event.fee">₹499</span> · <span data-config="event.city">Offline · India</span></span></p>
     </div>
 
     <!-- full-screen menu -->
@@ -78,7 +78,7 @@
         </div>
         <div class="art art--ticket ticket">
           <p class="ticket__tag">Entry pass</p>
-          <p class="ticket__date" data-config="event.dateLabel">Sun, 17 Jan 2027</p>
+          <p class="ticket__date" data-config="event.dateLabel">Sat, 2 Jan 2027</p>
           <p class="ticket__row"><span data-config="event.fee">₹499</span><span data-countdown><span class="sr-only" data-cd-label>Starts in</span><span class="cd-n"><b data-cd="d">00</b>d <b data-cd="h">00</b>h <b data-cd="m">00</b>m</span></span></p>
         </div>
 
@@ -88,7 +88,7 @@
           <p class="hero__lead">Sit across from Masters, founders who have built startups and professionals with years in their field. Bring your idea or career plan and leave with a 90&#8209;day plan.</p>
 
           <p class="chips-meta">
-            <span><b>Date</b> <span data-config="event.dateLabel">Sun, 17 Jan 2027</span></span>
+            <span><b>Date</b> <span data-config="event.dateLabel">Sat, 2 Jan 2027</span></span>
             <span><b>Time</b> <span data-config="event.timeLabel">10:00 AM – 5:30 PM IST</span></span>
             <span><b>Where</b> <span data-config="event.city">Online</span></span>
             <span><b>Fee</b> <span data-config="event.fee">₹499</span></span>
@@ -145,22 +145,18 @@
       <div class="container grid">
         <p class="label"><span class="label__dot" aria-hidden="true"></span>Your mentors</p>
         <div class="body">
-          <h2 class="title">Meet the Masters</h2>
-          <p class="intro">Founders who took an idea to a company, industry experts who know what companies look for, and operators who built teams from zero. Names are announced here before the event.</p>
-          <div class="masters" id="mastersGrid">
-            <!-- Filled from config.masters; these show until names are announced -->
-            <div class="master master--tba">
-              <div class="master__photo art-portrait art-portrait--1"><span class="master__tag">Name announced soon</span><svg class="master__glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 16.5c-1.5 1.26-2 5-2 5s3.74-.5 5-2c.71-.84.7-2.13-.09-2.91a2.18 2.18 0 0 0-2.91-.09z"/><path d="m12 15-3-3a22 22 0 0 1 2-3.95A12.88 12.88 0 0 1 22 2c0 2.72-.78 7.5-6 11a22.35 22.35 0 0 1-4 2z"/><path d="M9 12H4s.55-3.03 2-4c1.62-1.08 5 0 5 0"/><path d="M12 15v5s3.03-.55 4-2c1.08-1.62 0-5 0-5"/></svg></div>
-              <h3 class="master__cap"><span class="master__name">Startup founder</span><span class="master__role">Ideas, first customers and fundraising</span></h3>
-            </div>
-            <div class="master master--tba">
-              <div class="master__photo art-portrait art-portrait--2"><span class="master__tag">Name announced soon</span><svg class="master__glyph" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/></svg></div>
-              <h3 class="master__cap"><span class="master__name">Industry expert</span><span class="master__role">Hiring, interviews and career roadmaps</span></h3>
-            </div>
-            <div class="master master--tba">
-              <div class="master__photo art-portrait art-portrait--3"><span class="master__tag">Name announced soon</span><svg class="master__glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 10 5-10 5L2 7z"/><path d="m2 17 10 5 10-5"/><path d="m2 12 10 5 10-5"/></svg></div>
-              <h3 class="master__cap"><span class="master__name">Operator</span><span class="master__role">Product, growth and building teams</span></h3>
-            </div>
+          <h2 class="title">Meet your Master</h2>
+          <p class="intro">The Tech Workshop on <span data-config="event.dateLabel">Sat, 2 Jan 2027</span>, live and online.</p>
+          <div class="masters masters--single" id="mastersGrid">
+            <!-- Rendered from config.masters by main.js; this copy shows if JavaScript is off -->
+            <article class="master master--feature">
+              <div class="master__photo"><img src="assets/img/masters/saurabh-tiwari.jpg" alt="Saurabh Tiwari" width="400" height="500" loading="lazy" /></div>
+              <div class="master__body">
+                <p class="master__session">Tech Workshop</p>
+                <h3 class="master__cap"><span class="master__name">Saurabh Tiwari</span><span class="master__role">Senior Software Engineer</span><span class="master__org">Walmart Global Tech India</span></h3>
+                <ul class="master__meta"><li data-config="event.dateLabel">Sat, 2 Jan 2027</li><li data-config="event.city">Online</li></ul>
+              </div>
+            </article>
           </div>
         </div>
       </div>
@@ -271,7 +267,7 @@
     <div class="container closing__call">
 
       <h2 class="closing__title">One day. <span class="hl">Live with the Masters.</span></h2>
-      <p class="closing__lead"><b data-config="event.dateLabel">Sun, 17 Jan 2027</b>. Online, from wherever you are. Register in about two minutes.</p>
+      <p class="closing__lead"><b data-config="event.dateLabel">Sat, 2 Jan 2027</b>. Online, from wherever you are. Register in about two minutes.</p>
       <ol class="closing__steps">
         <li><b>01</b><span>Click Register and fill in a short form: about a minute.</span></li>
         <li><b>02</b><span>Pick your track and pay <span data-config="event.fee">₹499</span> by UPI (other options appear at payment if enabled).</span></li>

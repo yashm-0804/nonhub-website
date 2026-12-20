@@ -28,34 +28,41 @@
   });
 
   /* ---------- Masters (from config) ---------- */
+  // One Master → a large featured card (photo + name, role, company, date, online); several → a row of cards.
   var grid = document.getElementById("mastersGrid");
-  if (grid && Array.isArray(C.masters) && C.masters.length) {
+  var masters = Array.isArray(C.masters) ? C.masters.filter(function (m) { return m && m.name; }) : [];
+  if (grid && masters.length) {
     grid.textContent = "";
-    C.masters.forEach(function (m) {
-      if (!m || !m.name) return;
-      var card = document.createElement(m.link ? "a" : "div");
-      card.className = "master";
+    var single = masters.length === 1;
+    grid.classList.toggle("masters--single", single);
+    var tones = ["art-portrait--1", "art-portrait--2", "art-portrait--3", "art-portrait--4"];
+    function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; }
+    masters.forEach(function (m, i) {
+      var card = el(m.link ? "a" : "article", "master" + (single ? " master--feature" : ""));
       if (m.link) { card.href = m.link; card.target = "_blank"; card.rel = "noopener"; }
-      var tones = ["art-portrait--1", "art-portrait--2", "art-portrait--3", "art-portrait--4"];
-      var ph = document.createElement("div");
-      ph.className = "master__photo" + (m.photo ? "" : " art-portrait " + tones[grid.children.length % 4]);
+      var ph = el("div", "master__photo" + (m.photo ? "" : " art-portrait " + tones[i % 4]));
       if (m.photo) {
-        var img = document.createElement("img");
+        var img = el("img");
         img.src = m.photo; img.alt = m.name; img.loading = "lazy";
         ph.appendChild(img);
       } else {
-        var ini = document.createElement("span");
-        ini.className = "master__initials";
-        ini.textContent = m.name.split(/\s+/).map(function (w) { return w[0]; }).join("").slice(0, 2).toUpperCase();
-        ph.appendChild(ini);
+        ph.appendChild(el("span", "master__initials", m.name.split(/\s+/).map(function (w) { return w[0]; }).join("").slice(0, 2).toUpperCase()));
       }
-      var cap = document.createElement("h3");
-      cap.className = "master__cap";
-      var nm = document.createElement("span"); nm.className = "master__name"; nm.textContent = m.name;
-      cap.appendChild(nm);
-      if (m.role) { var r = document.createElement("span"); r.className = "master__role"; r.textContent = m.role; cap.appendChild(r); }
-      card.appendChild(ph); card.appendChild(cap);
-      if (m.focus) { var f = document.createElement("p"); f.className = "master__focus"; f.textContent = m.focus; card.appendChild(f); }
+      var body = el("div", "master__body");
+      if (m.session) body.appendChild(el("p", "master__session", m.session));
+      var cap = el("h3", "master__cap");
+      cap.appendChild(el("span", "master__name", m.name));
+      if (m.role) cap.appendChild(el("span", "master__role", m.role));
+      if (m.org) cap.appendChild(el("span", "master__org", m.org));
+      body.appendChild(cap);
+      if (m.focus) body.appendChild(el("p", "master__focus", m.focus));
+      if (single) {
+        var meta = el("ul", "master__meta");
+        if (EV.dateLabel) meta.appendChild(el("li", "", EV.dateLabel));
+        if (EV.city) meta.appendChild(el("li", "", EV.city));
+        if (meta.children.length) body.appendChild(meta);
+      }
+      card.appendChild(ph); card.appendChild(body);
       grid.appendChild(card);
     });
   }

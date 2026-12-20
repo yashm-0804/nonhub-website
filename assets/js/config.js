@@ -47,9 +47,10 @@ window.NON_HUB = {
   event: {
     name: "NON HUB",
     // ISO times with the IST offset. Used for the countdown and "Add to calendar".
-    startISO: "2027-01-17T10:00:00+05:30", // PLACEHOLDER
-    endISO: "2027-01-17T17:30:00+05:30", // PLACEHOLDER
-    dateLabel: "Sun, 17 Jan 2027", // PLACEHOLDER
+    // Date confirmed: Saturday 2 January 2027 (Tech Workshop with Saurabh Tiwari). Start/end TIMES are still placeholders.
+    startISO: "2027-01-02T10:00:00+05:30", // time PLACEHOLDER
+    endISO: "2027-01-02T17:30:00+05:30", // time PLACEHOLDER
+    dateLabel: "Sat, 2 Jan 2027",
     timeLabel: "10:00 AM – 5:30 PM IST", // PLACEHOLDER
     venue: "Online · joining link sent after registration",
     city: "Online",
@@ -57,11 +58,17 @@ window.NON_HUB = {
     feeNote: "One-time fee · includes all live sessions and a certificate" // PLACEHOLDER
   },
 
-  // The Masters (mentors). Leave empty to show "revealing soon" cards.
-  // photo is optional: a path like "assets/img/masters/asha.jpg" or a full URL.
-  // Example:
-  // { name: "Full Name", role: "Founder & CEO, Company", focus: "Fundraising · Product", photo: "", link: "https://linkedin.com/in/..." }
-  masters: [],
+  // The Masters (mentors). One Master shows as a large featured card; two or more show as a row of cards.
+  // Fields: name, role, org (company), session (eyebrow, e.g. "Tech Workshop"), photo (path or URL), optional focus and link.
+  masters: [
+    {
+      name: "Saurabh Tiwari",
+      role: "Senior Software Engineer",
+      org: "Walmart Global Tech India",
+      session: "Tech Workshop",
+      photo: "assets/img/masters/saurabh-tiwari.jpg"
+    }
+  ],
 
   contact: {
     email: "", // e.g. "hello@nexusofnerds.in" — hidden when empty. Also shown on contact.html, privacy.html, refund.html.
