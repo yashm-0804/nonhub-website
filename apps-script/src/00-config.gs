@@ -134,4 +134,5 @@ var OPS_KEY = 'OPS_STATE';
 var TRACKED_EVENTS = ['needs_review', 'schema_mismatch', 'amount_mismatch', 'quota_exhausted',
   'token_failed', 'token_locked', 'rate_limited_email', 'rate_limited_global'];
 
-var FLAG_RE = /refund|review|check|differs|Same email/i;   // the Notes lines this script writes for the owner to act on
+var FLAG_RE = /refund|review|check|differs|Same email/i;
+var MONEY_FLAG_RE = /refund|Second payment|differs|Authorized|amount/i;   // the flags that involve money: listed first in the digest   // the Notes lines this script writes for the owner to act on

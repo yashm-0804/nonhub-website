@@ -106,3 +106,16 @@ test("unusual access shows up in the daily e-mail: a wrong registration token is
   assert.match(m.subject, /action needed/);
   assert.match(m.body, /token_failed 1/);
 });
+
+test("a flood of 'Same email' flags can't push a payment flag out of the daily e-mail: money flags are listed first", () => {
+  const g = fresh();
+  g.state.owner = "owner@example.com";
+  for (let k = 0; k < 20; k++) reg(g, { email: "dup@x.edu", phone: "90000000" + String(k).padStart(2, "0") });
+  const last = g.state.values.length - 2;
+  setCell(g, last, "Notes", "Second payment pay_X — refund");
+  const id = row(g, last)["Registration ID"];
+  g.ctx.dailyDigest();
+  const body = lastMail(g).body;
+  assert.match(body, new RegExp("PAYMENT FLAGS \\(1\\): " + id));
+  assert.match(body, new RegExp("Needs your review \\(\\d+\\): " + id + ","));
+});

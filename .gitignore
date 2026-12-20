@@ -22,3 +22,7 @@
 
 # taste-skill checker output (screenshots, Chrome profiles, gate state)
 .taste-skill/
+
+# Build output (Netlify builds it on every deploy) and the local form draft (never committed)
+dist/
+Form/
