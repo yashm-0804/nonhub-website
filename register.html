@@ -117,6 +117,16 @@
             </div>
           </fieldset>
 
+          <fieldset class="reg__group">
+            <legend>From the session</legend>
+            <div class="field">
+              <label for="f-expect">What do you expect to be guided on by the mentor? <span class="field__optional">Optional</span></label>
+              <textarea id="f-expect" name="expect" rows="4" maxlength="500" aria-describedby="h-expect e-expect" placeholder="For example: how to prepare for software engineering interviews, or which skills to build in my first years."></textarea>
+              <p class="field__hint" id="h-expect">In your own words. It helps the mentor plan the session. Up to 500 characters.</p>
+              <p class="field__err" id="e-expect"></p>
+            </div>
+          </fieldset>
+
           <!-- One session (Tech Workshop): every registration is recorded under the Engineer track the backend expects. -->
           <input type="hidden" name="track" value="Engineer" />
 

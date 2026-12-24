@@ -314,3 +314,10 @@ test("Pay corrects the shown amount to the order's exact amount from the server"
   assert.equal(r.els.payBtnAmount.textContent, "₹99");
   assert.equal(JSON.parse(r.store.nonhub_reg_session).amount, 99);
 });
+
+test("the register request carries the mentor answer (empty when left blank) and the form still submits without it", async () => {
+  const r = loadRegister({ responses: [ok] });
+  await r.submit();
+  assert.equal(r.posts[0].expect, "");
+  assert.equal(r.els.payStep.hidden, false, "blank is fine: on to the payment step");
+});

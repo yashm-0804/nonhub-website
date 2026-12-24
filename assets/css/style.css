@@ -528,6 +528,7 @@ a.master:hover .master__photo img { transform: scale(1.03); }
 .field input:focus, .field select:focus, .field textarea:focus, .utr input:focus { outline: none; border-color: var(--lime); box-shadow: 0 0 0 3px rgba(231,252,71,.18); }
 .field.is-invalid input, .field.is-invalid select, .field.is-invalid textarea { border-color: #FCA5A5; }
 .field__hint { margin-top: 7px; font-size: .86rem; color: var(--text-faint); }
+.field__optional { margin-left: 6px; font-size: .8em; font-weight: 400; color: var(--text-faint); }
 .field__err { margin-top: 6px; font-size: .88rem; font-weight: 600; color: #FCA5A5; }
 .field__err:empty { display: none; }
 .field__prefix { display: flex; align-items: stretch; }

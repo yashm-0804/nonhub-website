@@ -31,6 +31,8 @@
     degree: function (v) { return v ? "" : "Choose your degree."; },
     year: function (v) { return v ? "" : "Choose your year."; },
     track: function (v) { return v ? "" : "Choose a track."; },
+    // Optional, free text: only its length is checked (the server trims it to 500 characters too).
+    expect: function (v) { return String(v).length <= 500 ? "" : "Please keep this under 500 characters."; },
     terms: function (v) { return v === true ? "" : "Please accept the terms to continue."; }
   };
 

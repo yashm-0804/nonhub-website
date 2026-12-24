@@ -16,7 +16,7 @@ function load(regexUnsupported) {
 }
 
 test("fields are in form order", () => {
-  assert.deepEqual(load().FIELDS, ["name", "email", "phone", "college", "degree", "year", "track", "terms"]);
+  assert.deepEqual(load().FIELDS, ["name", "email", "phone", "college", "degree", "year", "track", "expect", "terms"]);
 });
 
 test("name: letters incl. accents and Indic scripts; digits and symbols rejected", () => {
@@ -66,4 +66,12 @@ test("lookup: loose email shape and exactly 4 digits", () => {
   assert.equal(R.lookupEmail("a@b.co"), ""); assert.equal(R.lookupEmail("a@b"), "Please enter a valid email address.");
   assert.equal(R.lookupLast4("1234"), ""); assert.equal(R.lookupLast4("123"), "Please enter the last 4 digits of your phone number.");
   assert.notEqual(R.lookupLast4("12a4"), "");
+});
+
+test("expect: optional (empty is fine), any text up to 500 characters", () => {
+  const R = load().RULES;
+  assert.equal(R.expect(""), "");
+  assert.equal(R.expect("How to crack product-company interviews"), "");
+  assert.equal(R.expect("x".repeat(500)), "");
+  assert.match(R.expect("x".repeat(501)), /under 500 characters/);
 });

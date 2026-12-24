@@ -95,7 +95,7 @@ function validate_(d) {
   // Every text field must really be a string: numbers, arrays, objects and null are 'invalid', never coerced.
   function str(k, max) {
     var v = d[k];
-    return typeof v === 'string' ? unsafeStrip_(v).replace(/\s+/g, ' ').trim().slice(0, max) : null;
+    return typeof v === 'string' ? unsafeStrip_(v.replace(/\s+/g, ' ')).trim().slice(0, max) : null;   // line breaks become spaces first, then other control characters go
   }
 
   f.name = str('name', 80);
@@ -121,6 +121,10 @@ function validate_(d) {
 
   f.track = choice_(d.track, CHOICES.track);
   if (!f.track) errors.track = 'Choose a track.';
+
+  // Optional free text ("What do you expect to be guided on by the mentor?"). Never required; anything that is not a
+  // string is simply not recorded. Line breaks become spaces (a Sheet cell keeps one line) and it is cut to 500 characters.
+  f.expect = str('expect', 500) || '';
 
   if (d.terms !== true) errors.terms = 'Please accept the terms to continue.';
 

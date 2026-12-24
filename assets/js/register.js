@@ -106,7 +106,7 @@
   });
 
   /* ---------- draft: a refresh doesn't lose what was typed (this tab only; storage is store.js) ---------- */
-  var DRAFT_FIELDS = ["name", "email", "phone", "college", "degree", "year", "track"];
+  var DRAFT_FIELDS = ["name", "email", "phone", "college", "degree", "year", "track", "expect"];
   function saveDraft() {
     var d = {};
     DRAFT_FIELDS.forEach(function (k) { d[k] = val(k); });

@@ -77,12 +77,12 @@ var CONFIG = {
   MAX_BODY_BYTES: 8000
 };
 
-var VERSION = '2026-12-24.r10';   // shown by GET ?action=count so the owner can see which Code.gs is live
+var VERSION = '2026-12-24.r11';   // shown by GET ?action=count so the owner can see which Code.gs is live
 
 // Column order of the Registrations tab (setupSheet writes these headers; writes find columns by exact name).
 var COLUMNS = [
   'Registration ID', 'Created at', 'Status', 'Full name', 'Email', 'WhatsApp phone',
-  'College', 'Degree', 'Year of study', 'Track', 'Partner', 'Agreed to terms',
+  'College', 'Degree', 'Year of study', 'Track', 'Partner', 'Expects guidance on', 'Agreed to terms',
   'Payment method', 'Amount (INR)', 'Razorpay order ID', 'Razorpay payment ID', 'UPI transaction ID (UTR)',
   'Paid at', 'Email sent at', 'Token hash', 'Notes'
 ];
@@ -1007,6 +1007,7 @@ function createRegistration_(f, key, tokenIn) {
     var values = {
       'Full name': f.name, 'Email': f.email, 'WhatsApp phone': f.phone,
       'College': f.college, 'Degree': f.degree, 'Year of study': f.year, 'Track': f.track,
+      'Expects guidance on': f.expect || '',
       'Agreed to terms': 'Yes',
       'Amount (INR)': String(CONFIG.FEE_INR), 'Token hash': sha256_(token)
     };
@@ -1393,7 +1394,7 @@ function validate_(d) {
   // Every text field must really be a string: numbers, arrays, objects and null are 'invalid', never coerced.
   function str(k, max) {
     var v = d[k];
-    return typeof v === 'string' ? unsafeStrip_(v).replace(/\s+/g, ' ').trim().slice(0, max) : null;
+    return typeof v === 'string' ? unsafeStrip_(v.replace(/\s+/g, ' ')).trim().slice(0, max) : null;   // line breaks become spaces first, then other control characters go
   }
 
   f.name = str('name', 80);
@@ -1419,6 +1420,10 @@ function validate_(d) {
 
   f.track = choice_(d.track, CHOICES.track);
   if (!f.track) errors.track = 'Choose a track.';
+
+  // Optional free text ("What do you expect to be guided on by the mentor?"). Never required; anything that is not a
+  // string is simply not recorded. Line breaks become spaces (a Sheet cell keeps one line) and it is cut to 500 characters.
+  f.expect = str('expect', 500) || '';
 
   if (d.terms !== true) errors.terms = 'Please accept the terms to continue.';
 

@@ -75,12 +75,12 @@ var CONFIG = {
   MAX_BODY_BYTES: 8000
 };
 
-var VERSION = '2026-12-24.r10';   // shown by GET ?action=count so the owner can see which Code.gs is live
+var VERSION = '2026-12-24.r11';   // shown by GET ?action=count so the owner can see which Code.gs is live
 
 // Column order of the Registrations tab (setupSheet writes these headers; writes find columns by exact name).
 var COLUMNS = [
   'Registration ID', 'Created at', 'Status', 'Full name', 'Email', 'WhatsApp phone',
-  'College', 'Degree', 'Year of study', 'Track', 'Partner', 'Agreed to terms',
+  'College', 'Degree', 'Year of study', 'Track', 'Partner', 'Expects guidance on', 'Agreed to terms',
   'Payment method', 'Amount (INR)', 'Razorpay order ID', 'Razorpay payment ID', 'UPI transaction ID (UTR)',
   'Paid at', 'Email sent at', 'Token hash', 'Notes'
 ];
