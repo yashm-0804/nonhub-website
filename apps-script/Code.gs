@@ -55,7 +55,18 @@ var CONFIG = {
   SEAT_LIMIT: 0,                  // 0 = no limit (NON HUB is online). Set a number to cap registrations.
   FEE_INR: 49,                    // the ONLY price that counts: the browser never sets it
   EVENT_NAME: 'NON HUB',
-  SESSION_NAME: 'Tech Workshop with Saurabh Tiwari (Sat, 2 Jan 2027, online)',   // named in the confirmation e-mail
+  SESSION_NAME: 'Tech Workshop with Saurabh Tiwari (Sat, 2 Jan 2027, online)',   // one-line name (kept for older text)
+  // The workshop as the confirmation e-mail describes it. Keep in step with assets/js/config.js (a test checks the date,
+  // the time and the mentor match). EVENT_TIME_LABEL '' = time not fixed yet: the e-mail says it will follow.
+  EVENT_TITLE: 'Tech Workshop',
+  EVENT_DATE_ISO: '2027-01-02',
+  EVENT_DATE_LABEL: 'Saturday, 2 January 2027',
+  EVENT_TIME_LABEL: '',
+  EVENT_FORMAT: 'Live online session',
+  MENTOR_NAME: 'Saurabh Tiwari',
+  MENTOR_ROLE: 'Senior Software Engineer',
+  MENTOR_ORG: 'Walmart Global Tech India',
+  ORGANISER_NAME: 'Nexus of Nerds',  // the e-mail's sender name
   ENABLE_UPI: true,               // manual UPI: person pays, enters the UTR, you mark the row Verified
   REGISTER_MAX_PER_EMAIL_PER_HOUR: 5,
   REGISTER_MAX_PER_MINUTE: 60,    // global; load.md: a 500-person rush is about 50/min. Above ~60 the single script lock collapses anyway
@@ -77,7 +88,7 @@ var CONFIG = {
   MAX_BODY_BYTES: 8000
 };
 
-var VERSION = '2026-12-24.r11';   // shown by GET ?action=count so the owner can see which Code.gs is live
+var VERSION = '2026-12-24.r12';   // shown by GET ?action=count so the owner can see which Code.gs is live
 
 // Column order of the Registrations tab (setupSheet writes these headers; writes find columns by exact name).
 var COLUMNS = [
@@ -726,20 +737,137 @@ function withLockMail_(fn) {
 
 // What one confirmation e-mail needs, copied out of the row so it can be sent without the lock.
 function emailJob_(t, i) {
-  var id = t.get(i, 'Registration ID'), first = t.get(i, 'Full name').split(/\s+/)[0] || 'there';
-  return { regId: id, mail: confirmationMail_(t.get(i, 'Email'), first, id, t.get(i, 'Track')) };
+  var id = t.get(i, 'Registration ID');
+  return { regId: id, mail: confirmationMail_({
+    to: t.get(i, 'Email'), name: t.get(i, 'Full name'), id: id, status: canonStatus_(t.get(i, 'Status')),
+    method: t.get(i, 'Payment method'), paymentId: t.get(i, 'Razorpay payment ID'), utr: t.get(i, 'UPI transaction ID (UTR)'),
+    expect: t.get(i, 'Expects guidance on')
+  }) };
 }
-function confirmationMail_(to, first, id, track) {
+
+// A value as the person typed it: the leading apostrophe that keeps = + - @ from running as a formula is dropped.
+function plainCell_(v) { return String(v == null ? '' : v).replace(/^'(?=[=+\-@])/, '').trim(); }
+// HTML-escapes text, and writes every non-ASCII character as a numeric entity (the rupee sign, accents, Indic names), so the
+// HTML part reads the same in a mail app that ignores the declared charset.
+function escHtml_(s) {
+  return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;')
+    .replace(/[^\x00-\x7F]/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; });
+}
+function rupees_(n) { return '\u20B9' + n; }
+
+// Google Calendar link: all day while the time is not fixed, else the exact time is left to the follow-up e-mail.
+function calendarLink_() {
+  var d = CONFIG.EVENT_DATE_ISO.replace(/-/g, ''), next = new Date(Date.parse(CONFIG.EVENT_DATE_ISO + 'T00:00:00Z') + 86400000);
+  var d2 = next.toISOString().slice(0, 10).replace(/-/g, '');
+  var text = CONFIG.EVENT_NAME + ' ' + CONFIG.EVENT_TITLE + ' with ' + CONFIG.MENTOR_NAME + ' · ' + CONFIG.ORGANISER_NAME;
+  var details = CONFIG.EVENT_FORMAT + ' with ' + CONFIG.MENTOR_NAME + ' (' + CONFIG.MENTOR_ROLE + ', ' + CONFIG.MENTOR_ORG + '). ' +
+    'The joining link comes by email before the event. ' + SITE_URL;
+  return 'https://calendar.google.com/calendar/render?action=TEMPLATE&text=' + encodeURIComponent(text) +
+    '&dates=' + d + '/' + d2 + '&details=' + encodeURIComponent(details) + '&location=Online';
+}
+
+// The confirmation e-mail sent once a registration is Paid (Razorpay) or Verified (UPI): a plain-text body and an HTML body
+// with the same content. Everything taken from the row is escaped in the HTML.
+function confirmationMail_(r) {
+  var first = plainCell_(r.name).split(/\s+/)[0] || 'there', full = plainCell_(r.name) || first;
+  var session = CONFIG.EVENT_NAME + ' ' + CONFIG.EVENT_TITLE;
+  var time = CONFIG.EVENT_TIME_LABEL || 'To be announced. We will email you the exact time.';
+  var upi = /upi/i.test(r.method) || (!r.paymentId && r.utr);
+  var payWay = upi ? 'UPI' : 'Razorpay';
+  var payRef = upi ? plainCell_(r.utr) : plainCell_(r.paymentId);
+  var payRefLabel = upi ? 'UPI transaction ID' : 'Razorpay payment ID';
+  var expect = plainCell_(r.expect);
+  var statusUrl = SITE_URL + '/registered.html';
+  var cal = calendarLink_();
+
+  var details = [
+    ['Session', CONFIG.EVENT_TITLE],
+    ['Mentor', CONFIG.MENTOR_NAME + ', ' + CONFIG.MENTOR_ROLE + ', ' + CONFIG.MENTOR_ORG],
+    ['Date', CONFIG.EVENT_DATE_LABEL],
+    ['Time', time],
+    ['Format', CONFIG.EVENT_FORMAT + '. Join from anywhere.'],
+    ['Joining link', 'Sent to this email address before the session']
+  ];
+  var reg = [
+    ['Registration ID', r.id],
+    ['Name', full],
+    ['Fee paid', rupees_(CONFIG.FEE_INR) + ' via ' + payWay + (r.status === 'Verified' ? ' (verified)' : '')]
+  ];
+  if (payRef) reg.push([payRefLabel, payRef]);
+  var next = [
+    'Before the session we will email you the exact time, the joining link and the link to the WhatsApp group.',
+    'Add the date to your calendar now, so you keep it free.',
+    'Think of the one question you most want to ask ' + CONFIG.MENTOR_NAME.split(' ')[0] + '. The session is live, so you can ask it yourself.',
+    'On the day, join 10 minutes early from a laptop or phone with a stable internet connection, and check your audio and video.'
+  ];
+
+  // ---- plain text ----
+  var line = function (rows) { return rows.map(function (x) { return '  ' + x[0] + ': ' + x[1]; }).join('\n'); };
+  var body =
+    'Hi ' + first + ',\n\n' +
+    'Thank you for registering for the ' + session + '. We have received your payment of ' + rupees_(CONFIG.FEE_INR) +
+    ', and your place is confirmed.\n\n' +
+    'YOUR REGISTRATION\n' + line(reg) + '\n\n' +
+    'WORKSHOP DETAILS\n' + line(details) + '\n\n' +
+    (expect ? 'WHAT YOU WANT GUIDANCE ON\n  "' + expect + '"\n  Thank you for sharing this. It helps ' + CONFIG.MENTOR_NAME.split(' ')[0] + ' plan the session.\n\n' : '') +
+    'WHAT HAPPENS NEXT\n' + next.map(function (x, k) { return '  ' + (k + 1) + '. ' + x; }).join('\n') + '\n\n' +
+    'Add to Google Calendar: ' + cal + '\n\n' +
+    'NEED HELP?\n' +
+    '  Check your registration any time at ' + statusUrl + ' with your email and the last 4 digits of your phone number.\n' +
+    '  For anything else, reply to this email and quote your registration ID (' + r.id + ').\n\n' +
+    'Please keep this email: it is your proof of registration.\n\n' +
+    'See you at the workshop,\n' +
+    'Team ' + CONFIG.ORGANISER_NAME + '\n' + SITE_URL + '\n\n' +
+    '--\nYou are receiving this one-time confirmation because you registered for ' + session + '. ' +
+    'We only send event messages (confirmation, joining link, schedule), never promotions.';
+
+  // ---- HTML ----
+  var G = '#0B2A17', LIME = '#E7FC47', INK = '#1A1F1B', MUTED = '#5B6660', LINE = '#E3E8E4';
+  var rowsHtml = function (rows) {
+    return rows.map(function (x) {
+      return '<tr><td style="padding:9px 0;border-bottom:1px solid ' + LINE + ';color:' + MUTED + ';font-size:14px;width:38%;vertical-align:top;">' + escHtml_(x[0]) +
+        '</td><td style="padding:9px 0;border-bottom:1px solid ' + LINE + ';color:' + INK + ';font-size:14px;font-weight:600;vertical-align:top;">' +
+        escHtml_(x[1]) + '</td></tr>';
+    }).join('');
+  };
+  var h2 = function (t) { return '<h2 style="margin:28px 0 8px;font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:' + G + ';">' + escHtml_(t) + '</h2>'; };
+  var html =
+    '<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"></head><body style="margin:0;padding:0;background:#F2F5F1;">' +
+    '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#F2F5F1;padding:24px 12px;"><tr><td align="center">' +
+    '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;background:#FFFFFF;border-radius:14px;overflow:hidden;font-family:Arial,Helvetica,sans-serif;">' +
+    '<tr><td style="background:' + G + ';padding:22px 28px;">' +
+      '<div style="font-size:22px;font-weight:800;letter-spacing:.02em;color:#FFFFFF;">NON HUB<span style="color:' + LIME + ';">.</span></div>' +
+      '<div style="margin-top:4px;font-size:13px;color:#C9D6CC;">by ' + escHtml_(CONFIG.ORGANISER_NAME) + '</div></td></tr>' +
+    '<tr><td style="background:' + LIME + ';padding:12px 28px;font-size:14px;font-weight:700;color:' + G + ';">&#10003; Registration confirmed &middot; Payment received</td></tr>' +
+    '<tr><td style="padding:28px;color:' + INK + ';font-size:15px;line-height:1.6;">' +
+      '<p style="margin:0 0 14px;">Hi ' + escHtml_(first) + ',</p>' +
+      '<p style="margin:0;">Thank you for registering for the <strong>' + escHtml_(session) + '</strong>. We have received your payment of <strong>&#8377;' +
+        CONFIG.FEE_INR + '</strong>, and your place is confirmed.</p>' +
+      h2('Your registration') + '<table role="presentation" width="100%" cellpadding="0" cellspacing="0">' + rowsHtml(reg) + '</table>' +
+      h2('Workshop details') + '<table role="presentation" width="100%" cellpadding="0" cellspacing="0">' + rowsHtml(details) + '</table>' +
+      '<p style="margin:22px 0 0;"><a href="' + escHtml_(cal) + '" style="display:inline-block;background:' + G + ';color:#FFFFFF;text-decoration:none;font-weight:700;font-size:14px;padding:12px 20px;border-radius:999px;">Add to Google Calendar</a></p>' +
+      (expect ? h2('What you want guidance on') +
+        '<blockquote style="margin:0;padding:12px 16px;background:#F6F8F5;border-left:4px solid ' + LIME + ';color:' + INK + ';font-style:italic;">' + escHtml_(expect) + '</blockquote>' +
+        '<p style="margin:8px 0 0;font-size:14px;color:' + MUTED + ';">Thank you for sharing this. It helps ' + escHtml_(CONFIG.MENTOR_NAME.split(' ')[0]) + ' plan the session.</p>' : '') +
+      h2('What happens next') + '<ol style="margin:0;padding-left:20px;">' + next.map(function (x) { return '<li style="margin:0 0 8px;">' + escHtml_(x) + '</li>'; }).join('') + '</ol>' +
+      h2('Need help?') +
+      '<p style="margin:0 0 8px;">Check your registration any time on the <a href="' + escHtml_(statusUrl) + '" style="color:' + G + ';font-weight:700;">status page</a> with your email and the last 4 digits of your phone number.</p>' +
+      '<p style="margin:0;">For anything else, reply to this email and quote your registration ID <strong>' + escHtml_(r.id) + '</strong>.</p>' +
+      '<p style="margin:22px 0 0;padding:12px 16px;background:#F6F8F5;border-radius:10px;font-size:14px;">Please keep this email: it is your proof of registration.</p>' +
+      '<p style="margin:24px 0 0;">See you at the workshop,<br><strong>Team ' + escHtml_(CONFIG.ORGANISER_NAME) + '</strong></p>' +
+    '</td></tr>' +
+    '<tr><td style="padding:18px 28px;background:#F6F8F5;color:' + MUTED + ';font-size:12px;line-height:1.5;">' +
+      'You are receiving this one-time confirmation because you registered for the ' + escHtml_(session) + ' at ' +
+      '<a href="' + escHtml_(SITE_URL) + '" style="color:' + MUTED + ';">' + escHtml_(SITE_URL.replace(/^https?:\/\//, '')) + '</a>. ' +
+      'We only send event messages (confirmation, joining link, schedule), never promotions.</td></tr>' +
+    '</table></td></tr></table></body></html>';
+
   return {
-    to: to,
-    subject: 'You\'re in: ' + CONFIG.EVENT_NAME + ' registration ' + id,
-    body: 'Hi ' + first + ',\n\n' +
-      'Your place at ' + CONFIG.EVENT_NAME + ' (online) is confirmed.\n' +
-      'Registration ID: ' + id + '\n' +
-      'Session: ' + CONFIG.SESSION_NAME + '\n\n' +
-      'The exact time, the joining link and the WhatsApp group link will follow before the event.\n' +
-      'Keep this registration ID handy.\n\n' +
-      'Nexus of Nerds'
+    to: r.to,
+    name: CONFIG.ORGANISER_NAME,
+    subject: 'Registration confirmed: ' + session + ' with ' + CONFIG.MENTOR_NAME + ' (' + r.id + ')',
+    body: body,
+    htmlBody: html
   };
 }
 

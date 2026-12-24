@@ -53,7 +53,18 @@ var CONFIG = {
   SEAT_LIMIT: 0,                  // 0 = no limit (NON HUB is online). Set a number to cap registrations.
   FEE_INR: 49,                    // the ONLY price that counts: the browser never sets it
   EVENT_NAME: 'NON HUB',
-  SESSION_NAME: 'Tech Workshop with Saurabh Tiwari (Sat, 2 Jan 2027, online)',   // named in the confirmation e-mail
+  SESSION_NAME: 'Tech Workshop with Saurabh Tiwari (Sat, 2 Jan 2027, online)',   // one-line name (kept for older text)
+  // The workshop as the confirmation e-mail describes it. Keep in step with assets/js/config.js (a test checks the date,
+  // the time and the mentor match). EVENT_TIME_LABEL '' = time not fixed yet: the e-mail says it will follow.
+  EVENT_TITLE: 'Tech Workshop',
+  EVENT_DATE_ISO: '2027-01-02',
+  EVENT_DATE_LABEL: 'Saturday, 2 January 2027',
+  EVENT_TIME_LABEL: '',
+  EVENT_FORMAT: 'Live online session',
+  MENTOR_NAME: 'Saurabh Tiwari',
+  MENTOR_ROLE: 'Senior Software Engineer',
+  MENTOR_ORG: 'Walmart Global Tech India',
+  ORGANISER_NAME: 'Nexus of Nerds',  // the e-mail's sender name
   ENABLE_UPI: true,               // manual UPI: person pays, enters the UTR, you mark the row Verified
   REGISTER_MAX_PER_EMAIL_PER_HOUR: 5,
   REGISTER_MAX_PER_MINUTE: 60,    // global; load.md: a 500-person rush is about 50/min. Above ~60 the single script lock collapses anyway
@@ -75,7 +86,7 @@ var CONFIG = {
   MAX_BODY_BYTES: 8000
 };
 
-var VERSION = '2026-12-24.r11';   // shown by GET ?action=count so the owner can see which Code.gs is live
+var VERSION = '2026-12-24.r12';   // shown by GET ?action=count so the owner can see which Code.gs is live
 
 // Column order of the Registrations tab (setupSheet writes these headers; writes find columns by exact name).
 var COLUMNS = [
