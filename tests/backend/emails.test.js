@@ -364,3 +364,63 @@ test("BE-R3-1: if claiming the e-mail fails after the row became Paid, the payer
   g.ctx.sendPendingEmails();
   assert.equal(g.state.mails.length, 1);
 });
+
+/* ---------- the confirmation e-mail's content ---------- */
+
+test("confirmation e-mail after a Razorpay payment: subject, registration, payment ID, every workshop detail, plain text and HTML", () => {
+  const { g, rz } = setup();
+  const r = reg(g, { name: "Asha Rao", expect: "System design basics" }).body;
+  const o = order(g, r).body;
+  rz.capture(o.orderId, "pay_MAILTEST0001");
+  assert.equal(confirm(g, r, o.orderId, "pay_MAILTEST0001").body.status, "Paid");
+  const m = g.state.mails[g.state.mails.length - 1];
+  const C = g.ctx.CONFIG;
+  assert.equal(m.subject, "Registration confirmed: NON HUB Tech Workshop with Saurabh Tiwari (" + r.registrationId + ")");
+  assert.equal(m.name, "Nexus of Nerds");
+  for (const part of [m.body, m.htmlBody]) {
+    for (const s of ["Hi Asha", r.registrationId, "pay_MAILTEST0001", C.EVENT_DATE_LABEL, "Saurabh Tiwari", "Senior Software Engineer",
+      "Walmart Global Tech India", "To be announced", "Live online session", "joining link", "WhatsApp group", "System design basics",
+      "registered.html", "proof of registration", "calendar.google.com"]) {
+      assert.ok(part.includes(s), (part === m.body ? "text" : "html") + " is missing: " + s);
+    }
+  }
+  assert.match(m.body, new RegExp("payment of ₹" + C.FEE_INR));
+  assert.match(m.htmlBody, new RegExp("&#8377;" + C.FEE_INR));
+  assert.match(m.htmlBody, /20270102\/20270103/, "all-day calendar entry while the time is not fixed");
+});
+
+test("confirmation e-mail: anything the person typed is escaped in the HTML, and a formula-guard apostrophe is not shown", () => {
+  const g = fresh();
+  const m = g.ctx.confirmationMail_({ to: "a@x.edu", name: "<script>alert(1)</script> Rao", id: "NH-ABC234", status: "Paid",
+    method: "Razorpay", paymentId: "pay_X1", utr: "", expect: "'=HYPERLINK(\"http://evil\") <b>bold</b>" });
+  assert.doesNotMatch(m.htmlBody, /<script>|<b>bold/);
+  assert.match(m.htmlBody, /&lt;script&gt;/);
+  assert.match(m.body, /"=HYPERLINK/);
+  assert.doesNotMatch(m.body, /"'=HYPERLINK/);
+});
+
+test("confirmation e-mail: a UPI registration verified by hand shows the UPI transaction ID; no guidance section when it was left blank", () => {
+  const g = fresh();
+  const m = g.ctx.confirmationMail_({ to: "a@x.edu", name: "Ravi Kumar", id: "NH-UPI234", status: "Verified",
+    method: "UPI", paymentId: "", utr: "412345678901", expect: "" });
+  assert.match(m.body, /Fee paid: ₹\d+ via UPI \(verified\)/);
+  assert.match(m.body, /UPI transaction ID: 412345678901/);
+  assert.doesNotMatch(m.body + m.htmlBody, /Razorpay payment ID|WHAT YOU WANT GUIDANCE ON|What you want guidance on/);
+});
+
+test("the e-mail's workshop facts match the website's config (date, time, mentor)", () => {
+  const vm = require("node:vm"), fs = require("node:fs"), path = require("node:path");
+  const ctx = { window: {} };
+  vm.createContext(ctx);
+  vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "..", "assets", "js", "config.js"), "utf8"), ctx);
+  const site = ctx.window.NON_HUB, C = fresh().ctx.CONFIG;
+  assert.equal(C.EVENT_DATE_ISO, site.event.startISO.slice(0, 10));
+  assert.equal(C.EVENT_TITLE, site.event.title);
+  assert.equal(C.MENTOR_NAME, site.masters[0].name);
+  assert.equal(C.MENTOR_ROLE, site.masters[0].role);
+  assert.equal(C.MENTOR_ORG, site.masters[0].org);
+  if (site.event.timeTBA) assert.equal(C.EVENT_TIME_LABEL, "", "the site says the time is not fixed, so the e-mail must too");
+  else assert.equal(C.EVENT_TIME_LABEL, site.event.timeLabel);
+  const d = new Date(C.EVENT_DATE_ISO + "T00:00:00Z");
+  assert.equal(C.EVENT_DATE_LABEL, d.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }).replace(/^(\w+) /, "$1, "));
+});
