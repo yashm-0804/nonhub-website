@@ -1,5 +1,5 @@
 // Tests for the confirmation page (registered.html + assets/js/registered.js).
-// Covers the Batch 1 client changes (A1) and findings B5 and B6 in SECURITY_AUDIT.md.
+// Covers the Batch 1 client changes (A1) and findings B5 and B6 of the 2026-12-12 security audit (in git history).
 "use strict";
 const test = require("node:test");
 const assert = require("node:assert/strict");

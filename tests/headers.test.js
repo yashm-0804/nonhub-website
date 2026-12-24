@@ -1,4 +1,4 @@
-// Tests for findings B2 and B3 in SECURITY_AUDIT.md: Netlify security headers,
+// Tests for findings B2 and B3 of the 2026-12-12 security audit (SECURITY_AUDIT.md, now in git history): Netlify security headers,
 // a strict Content-Security-Policy, and pages that work under it.
 "use strict";
 const test = require("node:test");
