@@ -49,7 +49,7 @@ test("it is one form: no step navigation, and the fields the server dropped are 
   }
   const rules = rulesJs.match(/var RULES = \{([\s\S]*?)\n  \};/)[1];
   const keys = [...rules.matchAll(/^\s{4}(\w+):/gm)].map((m) => m[1]);
-  assert.deepEqual(keys, ["name", "email", "phone", "college", "degree", "year", "track", "terms"]);
+  assert.deepEqual(keys, ["name", "email", "phone", "college", "degree", "year", "track", "expect", "terms"]);
 });
 
 test("the form never sends data anywhere by itself: no action, and method=post so a stray native submit can't put personal data in a URL", () => {
@@ -88,4 +88,13 @@ test("no page links to the held-back legal pages", () => {
 
 test("the honeypot is hidden from people and screen readers and skipped by Tab", () => {
   assert.match(html, /<div class="hp" aria-hidden="true">.*name="website"[^>]*tabindex="-1"/);
+});
+
+test("the mentor question is an optional free-text box (a textarea, not a choice), up to 500 characters", () => {
+  const ta = html.match(/<textarea[^>]*name="expect"[^>]*>/);
+  assert.ok(ta, "a <textarea name=expect> exists");
+  assert.doesNotMatch(ta[0], /\srequired/, "it is optional");
+  assert.match(ta[0], /maxlength="500"/);
+  assert.match(html, /<label for="f-expect">What do you expect to be guided on by the mentor\? <span class="field__optional">Optional<\/span><\/label>/);
+  assert.doesNotMatch(html, /<select[^>]*name="expect"|type="radio" name="expect"/);
 });

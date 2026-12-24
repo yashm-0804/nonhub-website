@@ -56,8 +56,8 @@ test("register: only the short form's fields are stored; extra keys sent by a cl
   assert.equal(x["Track"], "Engineer");
   assert.equal(x["Status"], "Pending payment");
   assert.equal(x["Notes"], "");
-  assert.deepEqual(JSON.parse(JSON.stringify(g.ctx.COLUMNS.slice(0, 12))), ["Registration ID", "Created at", "Status", "Full name", "Email",
-    "WhatsApp phone", "College", "Degree", "Year of study", "Track", "Partner", "Agreed to terms"]);
+  assert.deepEqual(JSON.parse(JSON.stringify(g.ctx.COLUMNS.slice(0, 13))), ["Registration ID", "Created at", "Status", "Full name", "Email",
+    "WhatsApp phone", "College", "Degree", "Year of study", "Track", "Partner", "Expects guidance on", "Agreed to terms"]);
 });
 
 test("register: Indian mobile numbers are normalised (+91, 0 prefix, spaces) and others rejected", () => {
@@ -428,4 +428,33 @@ test("register: the reply never says whether the email already has a registratio
   assert.equal(second.ok, true);
   assert.deepEqual(Object.keys(first).sort(), Object.keys(second).sort(), "same reply shape for a first and a repeat email");
   assert.equal("sameEmail" in second, false);
+});
+
+/* ---------- optional "What do you expect to be guided on by the mentor?" ---------- */
+
+test("expect: the optional answer is stored in 'Expects guidance on'; leaving it out is fine", () => {
+  const g = fresh();
+  assert.equal(reg(g, { expect: "  How to prepare for SDE interviews\nand build projects  " }).body.ok, true);
+  assert.equal(row(g, 0)["Expects guidance on"], "How to prepare for SDE interviews and build projects");
+  assert.equal(reg(g, { email: "b@x.edu", phone: "9876543211" }).body.ok, true);
+  assert.equal(row(g, 1)["Expects guidance on"], "");
+});
+
+test("expect: never an error; non-text is not recorded, long text is cut to 500, a formula is stored as text", () => {
+  const g = fresh();
+  assert.equal(reg(g, { expect: 42 }).body.ok, true);
+  assert.equal(row(g, 0)["Expects guidance on"], "");
+  assert.equal(reg(g, { email: "b@x.edu", phone: "9876543211", expect: "x".repeat(900) }).body.ok, true);
+  assert.equal(row(g, 1)["Expects guidance on"].length, 500);
+  assert.equal(reg(g, { email: "c@x.edu", phone: "9876543212", expect: "=HYPERLINK(\"http://evil\")" }).body.ok, true);
+  const raw = g.state.values[3][g.ctx.COLUMNS.indexOf("Expects guidance on")];
+  assert.equal(raw.charAt(0), "'", "stored with a leading apostrophe so Sheets never runs it");
+});
+
+test("expect: the owner's edit (Edit my details) updates the answer on the same row", () => {
+  const g = fresh();
+  const r = reg(g, { expect: "first" }).body;
+  assert.equal(reg(g, { expect: "second", token: r.token }).body.registrationId, r.registrationId);
+  assert.equal(g.state.values.length, 2);
+  assert.equal(row(g, 0)["Expects guidance on"], "second");
 });

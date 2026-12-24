@@ -194,7 +194,7 @@ test("F7 setupSheet: the oldest layout (Timestamp / Name / Email / Phone / Statu
 });
 
 test("F7 setupSheet: the part-A layout gains 'Email sent at'; already-confirmed rows are marked so nobody is e-mailed twice", () => {
-  const partA = COLS(loadGas({})).filter((c) => c !== "Email sent at" && c !== "Partner");   // the part-A layout had neither
+  const partA = COLS(loadGas({})).filter((c) => c !== "Email sent at" && c !== "Partner" && c !== "Expects guidance on");   // the part-A layout had none of these
   assert.equal(partA.length, 19);
   const g = loadGas({ values: fromObjects(partA, [
     { "Registration ID": "NH-AAAAAA", Status: "Paid", Email: "a@x.edu", "Full name": "A B", "Token hash": "h" },
@@ -252,7 +252,7 @@ test("F7 setupSheet: the log says how many rows and columns, never what was in t
   const g = loadGas({ values: fromObjects(LAYOUT_1215, OLD_ROWS) });
   g.ctx.setupSheet();
   const l = logs(g);
-  assert.match(l, /"evt":"setup","result":"migrated","counts":\{"rows":3,"dropped":\d+,"added":2/);
+  assert.match(l, /"evt":"setup","result":"migrated","counts":\{"rows":3,"dropped":\d+,"added":3/);
   for (const s of ["ravi@x.edu", "Ravi", "9123456789", "h1", "pay_X1"]) assert.ok(!l.includes(s), s);
 });
 

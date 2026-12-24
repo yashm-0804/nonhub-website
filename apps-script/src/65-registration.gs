@@ -102,6 +102,7 @@ function createRegistration_(f, key, tokenIn) {
     var values = {
       'Full name': f.name, 'Email': f.email, 'WhatsApp phone': f.phone,
       'College': f.college, 'Degree': f.degree, 'Year of study': f.year, 'Track': f.track,
+      'Expects guidance on': f.expect || '',
       'Agreed to terms': 'Yes',
       'Amount (INR)': String(CONFIG.FEE_INR), 'Token hash': sha256_(token)
     };
