@@ -66,7 +66,7 @@ After **any** change to the backend: edit the files in `apps-script/src/`, run `
 1. Razorpay Dashboard → Settings → API Keys → generate **Test** keys first.
 2. Apps Script editor → **Project Settings → Script properties** → add `RZP_KEY_ID` and `RZP_KEY_SECRET`. **Never put keys in `config.js`, `Code.gs` or the repo.**
 3. **Payment capture must be Automatic** (Dashboard → Account & Settings → Payment capture; check it in Test mode and again in Live mode, they are separate). With Manual capture a payment stays *authorized*, nobody gets a seat, and Razorpay refunds the money after its own window. The script notices and writes `Authorized, not captured — check Razorpay capture settings` after 30 minutes, but the fix is the setting.
-4. Redeploy (new version). The "Pay ₹1" button appears automatically once the keys are there.
+4. Redeploy (new version). The "Pay ₹49" button appears automatically once the keys are there.
 5. Test with Razorpay's test cards/UPI, check the row turns **Paid** and the email arrives, then swap in **Live** keys (and repeat the capture check).
 Turn the UPI option off by setting `ENABLE_UPI: false` in `Code.gs`; turn online payment off by deleting the keys.
 

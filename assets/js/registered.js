@@ -25,9 +25,22 @@
     cal.href = "https://calendar.google.com/calendar/render?" + p.toString();
   }
 
-  // WhatsApp share
-  var msg = "I just registered for the NON HUB Tech Workshop by Nexus of Nerds, live and online with Saurabh Tiwari, Senior Software Engineer at Walmart Global Tech India. Join me: " + home;
-  document.getElementById("shareBtn").href = "https://wa.me/?text=" + encodeURIComponent(msg);
+  // WhatsApp invite: built from config.js (event, first Master), so the date, time, fee and mentor stay right when they change.
+  // *text* is bold in WhatsApp. No personal details of the sender go into it.
+  function inviteMessage() {
+    var m = (C.masters || [])[0] || {};
+    var session = (EV.name || "NON HUB") + (EV.title ? " " + EV.title : "");
+    var when = [EV.dateLabel, EV.timeTBA ? "time announced soon" : EV.timeLabel].filter(Boolean).join(" · ");
+    var online = /online/i.test(EV.city || "");
+    var lines = ["Hey! I just registered for the *" + session + "* by Nexus of Nerds, and I think you'd like it too.", ""];
+    if (m.name) lines.push("🎓 Live session with *" + m.name + "*" + (m.role ? ", " + m.role + (m.org ? " at " + m.org : "") : ""));
+    if (when) lines.push("📅 " + when);
+    lines.push(online ? "💻 Online, join from anywhere" : "📍 " + (EV.venue || EV.city || ""));
+    if (EV.fee) lines.push("🎟️ " + EV.fee + " one-time fee");
+    lines.push("", "It's live, so you can ask your own questions. Grab a spot:", home);
+    return lines.join("\n");
+  }
+  document.getElementById("shareBtn").href = "https://wa.me/?text=" + encodeURIComponent(inviteMessage());
 
   // Calendar and share buttons ship hidden. They appear for the "paid" arrival (the URL can be typed by anyone, so this is
   // NOT proof of a place: the buttons are harmless, they hold no personal data) and after a lookup that reports a paid

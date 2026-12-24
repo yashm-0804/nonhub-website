@@ -215,3 +215,33 @@ test("the zero counter lines are hidden until main.js shows them", () => {
     for (const l of lines) assert.match(l, /data-hide-zero hidden/, f);
   }
 });
+
+/* ---------- WhatsApp invite message ---------- */
+
+const inviteOf = (config) => decodeURIComponent(loadRegistered({ config }).els.shareBtn.href.replace("https://wa.me/?text=", ""));
+const EVENT = { name: "NON HUB", title: "Tech Workshop", startISO: "2027-01-02T00:00:00+05:30", dateLabel: "Sat, 2 Jan 2027",
+  timeTBA: true, timeLabel: "Time announced soon", city: "Online", venue: "Online", fee: "₹49" };
+const MASTER = { name: "Saurabh Tiwari", role: "Senior Software Engineer", org: "Walmart Global Tech India" };
+
+test("the invite names the session, the mentor, the date, that it's online, the fee and the link, one fact per line", () => {
+  const m = inviteOf({ event: EVENT, masters: [MASTER] });
+  assert.match(m, /^Hey! I just registered for the \*NON HUB Tech Workshop\* by Nexus of Nerds/);
+  assert.match(m, /\n🎓 Live session with \*Saurabh Tiwari\*, Senior Software Engineer at Walmart Global Tech India\n/);
+  assert.match(m, /\n📅 Sat, 2 Jan 2027 · time announced soon\n/);
+  assert.match(m, /\n💻 Online, join from anywhere\n/);
+  assert.match(m, /\n🎟️ ₹49 one-time fee\n/);
+  assert.match(m, /\nhttps:\/\/hub\.example\/$/);
+});
+
+test("the invite follows config: a fixed time and a new fee show up without code changes", () => {
+  const m = inviteOf({ event: Object.assign({}, EVENT, { timeTBA: false, timeLabel: "6:00 – 8:00 PM IST", fee: "₹99" }), masters: [MASTER] });
+  assert.match(m, /📅 Sat, 2 Jan 2027 · 6:00 – 8:00 PM IST/);
+  assert.match(m, /🎟️ ₹99 one-time fee/);
+  assert.doesNotMatch(m, /announced soon/);
+});
+
+test("the invite still reads well with no Master and no fee in config", () => {
+  const m = inviteOf({ event: { name: "NON HUB", city: "Online" }, masters: [] });
+  assert.doesNotMatch(m, /undefined|Live session with|one-time fee/);
+  assert.match(m, /\*NON HUB\*/);
+});
