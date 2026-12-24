@@ -12,18 +12,18 @@ test("order: unavailable until Razorpay keys are set in Script properties", () =
   assert.deepEqual(g.post({ action: "order", registrationId: r.registrationId, token: r.token }).body, { ok: false, error: "online_payment_unavailable" });
 });
 
-test("order: the amount is set by the server (₹499), whatever the browser sends", () => {
+test("order: the amount is set by the server (₹49), whatever the browser sends", () => {
   const g = withRazorpay();
   const r = reg(g).body;
   assert.equal(r.razorpay, true);
   const o = g.post({ action: "order", registrationId: r.registrationId, token: r.token, amount: 1 }).body;
   assert.equal(o.ok, true);
   assert.equal(o.orderId, "order_TEST1234567");
-  assert.equal(o.amount, 49900);
+  assert.equal(o.amount, 4900);
   assert.equal(o.keyId, KEYS.RZP_KEY_ID, "the public key id is returned");
   assert.ok(!JSON.stringify(o).includes(KEYS.RZP_KEY_SECRET), "the secret is never returned");
   const sent = JSON.parse(g.state.fetches[0].opts.payload);
-  assert.equal(sent.amount, 49900);
+  assert.equal(sent.amount, 4900);
   assert.equal(sent.receipt, r.registrationId);
   assert.equal(row(g, 0)["Razorpay order ID"], "order_TEST1234567");
 });
@@ -87,8 +87,8 @@ test("reconcilePayments: a paid order whose page was closed is marked Paid; a sh
   const b = reg(g, { email: "b@x.edu" }).body;
   g.post({ action: "order", registrationId: a.registrationId, token: a.token });
   g.state.fetchHandler = (url, o) => {
-    if (/\/v1\/orders$/.test(url)) return { code: 200, body: { id: "order_SHORT1234567", amount: 49900 } };
-    if (/order_TEST1234567\/payments/.test(url)) return { code: 200, body: { items: [{ id: "pay_LATE12345678", status: "captured", order_id: "order_TEST1234567", amount: 49900 }] } };
+    if (/\/v1\/orders$/.test(url)) return { code: 200, body: { id: "order_SHORT1234567", amount: 4900 } };
+    if (/order_TEST1234567\/payments/.test(url)) return { code: 200, body: { items: [{ id: "pay_LATE12345678", status: "captured", order_id: "order_TEST1234567", amount: 4900 }] } };
     if (/order_SHORT1234567\/payments/.test(url)) return { code: 200, body: { items: [{ id: "pay_SHORT1234567", status: "captured", order_id: "order_SHORT1234567", amount: 100 }] } };
     return { code: 404, body: {} };
   };
@@ -137,7 +137,7 @@ test("F1 order: a second Pay click returns the SAME order, not a new one", () =>
   const a = order(g, r).body, b = order(g, r).body;
   assert.equal(a.ok, true);
   assert.equal(b.orderId, a.orderId);
-  assert.equal(b.amount, 49900);
+  assert.equal(b.amount, 4900);
   assert.equal(b.keyId, KEYS.RZP_KEY_ID);
   assert.equal(rz.creates, 1, "only one order was ever created");
   assert.equal(row(g, 0)["Razorpay order ID"], a.orderId);
@@ -521,7 +521,7 @@ test("R3-7 reconcile: a capture for an amount other than the fee is flagged in N
   g.ctx.reconcilePayments();
   g.ctx.reconcilePayments();
   assert.equal(row(g, 0)["Status"], "Pending payment");
-  assert.match(row(g, 0)["Notes"], /pay_FEECHANGE0001 amount 29900 paise differs from the current fee 49900/);
+  assert.match(row(g, 0)["Notes"], /pay_FEECHANGE0001 amount 29900 paise differs from the current fee 4900/);
   assert.equal(row(g, 0)["Notes"].split("pay_FEECHANGE0001").length, 2, "noted once");
   assert.match(g.state.logs.join("\n"), /amount_mismatch/);
 });
@@ -662,7 +662,7 @@ test("BE-R3-6 confirm: a signed but only 'authorized' payment is NOT paid (auto-
   const r = reg(g).body;
   const o = order(g, r).body;
   rz.orders.get(o.orderId).status = "attempted";
-  rz.payments.push({ id: "pay_AUTHONLY0001", order_id: o.orderId, amount: 49900, status: "authorized" });
+  rz.payments.push({ id: "pay_AUTHONLY0001", order_id: o.orderId, amount: 4900, status: "authorized" });
   assert.deepEqual(confirm(g, r, o.orderId, "pay_AUTHONLY0001").body, { ok: true, status: "Payment processing", code: "pending_capture", registrationId: r.registrationId });
   assert.equal(row(g, 0)["Status"], "Pending payment");
   assert.equal(g.state.mails.length, 0);
@@ -706,7 +706,7 @@ test("BE-R3-6 confirm: a payment captured for another amount is flagged for the 
   rz.capture(o.orderId, "pay_SHORTPAY0001", 100);
   assert.equal(confirm(g, r, o.orderId, "pay_SHORTPAY0001").body.error, "not_verified");
   assert.equal(row(g, 0)["Status"], "Pending payment");
-  assert.match(row(g, 0)["Notes"], /Captured payment pay_SHORTPAY0001 amount 100 paise differs from the current fee 49900/);
+  assert.match(row(g, 0)["Notes"], /Captured payment pay_SHORTPAY0001 amount 100 paise differs from the current fee 4900/);
 });
 
 test("confirm: a forged signature on a row that is already Paid writes nothing and reveals nothing new", () => {
@@ -791,7 +791,7 @@ test("CR-1 confirm: an authorized payment for another amount is not 'processing'
 test("CR-1 reconcile: 'authorized' rows are counted separately from 'none', and stay Pending payment", () => {
   const { g, rz } = setup();
   const a = addRow(g, rz, 1), b = addRow(g, rz, 2);
-  rz.payments.push({ id: "pay_AUTHRECON001", order_id: a.orderId, amount: 49900, status: "authorized", created_at: Math.floor(g.state.now / 1000) });
+  rz.payments.push({ id: "pay_AUTHRECON001", order_id: a.orderId, amount: 4900, status: "authorized", created_at: Math.floor(g.state.now / 1000) });
   g.ctx.reconcilePayments();
   assert.match(logs(g), /"evt":"reconcile","result":"done","counts":\{[^}]*"none":1[^}]*"authorized":1/);
   assert.equal(row(g, 0)["Status"], "Pending payment");
@@ -803,7 +803,7 @@ test("CR-1 reconcile: authorized for more than 30 minutes gets ONE Notes flag; t
   const { g, rz } = setup({ owner: "owner@example.com" });
   g.ctx.dailyBackup();
   const a = addRow(g, rz, 1);
-  rz.payments.push({ id: "pay_AUTHSTUCK001", order_id: a.orderId, amount: 49900, status: "authorized", created_at: Math.floor((g.state.now - 31 * MIN) / 1000) });
+  rz.payments.push({ id: "pay_AUTHSTUCK001", order_id: a.orderId, amount: 4900, status: "authorized", created_at: Math.floor((g.state.now - 31 * MIN) / 1000) });
   g.ctx.reconcilePayments();
   g.ctx.reconcilePayments();
   assert.equal(row(g, 0)["Notes"], "Authorized, not captured — check Razorpay capture settings", "written once");
@@ -822,8 +822,8 @@ test("CR-1 reconcile: authorized for more than 30 minutes gets ONE Notes flag; t
 test("CR-1 reconcile: an authorized payment under 30 minutes old, or with no created_at, is not flagged", () => {
   const { g, rz } = setup();
   const a = addRow(g, rz, 1), b = addRow(g, rz, 2);
-  rz.payments.push({ id: "pay_AUTHYOUNG001", order_id: a.orderId, amount: 49900, status: "authorized", created_at: Math.floor((g.state.now - 29 * MIN) / 1000) });
-  rz.payments.push({ id: "pay_AUTHNODATE01", order_id: b.orderId, amount: 49900, status: "authorized" });
+  rz.payments.push({ id: "pay_AUTHYOUNG001", order_id: a.orderId, amount: 4900, status: "authorized", created_at: Math.floor((g.state.now - 29 * MIN) / 1000) });
+  rz.payments.push({ id: "pay_AUTHNODATE01", order_id: b.orderId, amount: 4900, status: "authorized" });
   g.ctx.reconcilePayments();
   assert.equal(row(g, 0)["Notes"], "");
   assert.equal(row(g, 1)["Notes"], "");

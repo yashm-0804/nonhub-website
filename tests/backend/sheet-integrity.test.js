@@ -268,7 +268,7 @@ test("R3-6 append/update: Amount, UTR and every other written cell are stored as
   utr(g, r, "412345678901");
   const rowVals = g.state.values[1];
   rowVals.forEach((v, k) => assert.equal(typeof v, "string", COLS(g)[k] + " is " + typeof v));
-  assert.equal(row(g, 0)["Amount (INR)"], "499");
+  assert.equal(row(g, 0)["Amount (INR)"], "49");
   assert.equal(row(g, 0)["UPI transaction ID (UTR)"], "412345678901");
 });
 
@@ -282,12 +282,12 @@ test("R3-6 update: a Razorpay payment marks Amount/Paid-at cells as text too", (
   g.state.values[1].forEach((v, k) => assert.equal(typeof v, "string", COLS(g)[k]));
 });
 
-test("R3-6 setupSheet: numbers already in the sheet (a paid row showing 499 right-aligned) are rewritten as text", () => {
+test("R3-6 setupSheet: numbers already in the sheet (a paid row showing 49 right-aligned) are rewritten as text", () => {
   const g = fresh();
-  g.state.values.push(COLS(g).map((c) => ({ "Registration ID": "NH-AAAAAA", Status: "Paid", "Amount (INR)": 499, "Created at": "2026-12-14 10:00:00" }[c] ?? "")));
+  g.state.values.push(COLS(g).map((c) => ({ "Registration ID": "NH-AAAAAA", Status: "Paid", "Amount (INR)": 49, "Created at": "2026-12-14 10:00:00" }[c] ?? "")));
   assert.equal(typeof g.state.values[1][COLS(g).indexOf("Amount (INR)")], "number");
   g.ctx.setupSheet();
-  assert.equal(g.state.values[1][COLS(g).indexOf("Amount (INR)")], "499");
+  assert.equal(g.state.values[1][COLS(g).indexOf("Amount (INR)")], "49");
   assert.equal(row(g, 0)["Registration ID"], "NH-AAAAAA");
 });
 
