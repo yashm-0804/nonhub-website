@@ -57,7 +57,7 @@ window.NON_HUB = {
     timeLabel: "Time announced soon",
     venue: "Online · joining link sent after registration",
     city: "Online",
-    fee: "₹49",
+    fee: "₹1",
     feeNote: "One-time fee for the live online Tech Workshop"
   },
 

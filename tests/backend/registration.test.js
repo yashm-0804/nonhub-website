@@ -4,7 +4,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const crypto = require("node:crypto");
-const { row, raw, setup, MIN, fresh, reg, setCell, IST, order, withRz, utr, HOUR } = require("./fixtures");
+const { FEE, FEE_PAISE, row, raw, setup, MIN, fresh, reg, setCell, IST, order, withRz, utr, HOUR } = require("./fixtures");
 
 test("register: a valid person gets an ID, a one-time token, and a 'Pending payment' row", () => {
   const g = fresh();
@@ -12,7 +12,7 @@ test("register: a valid person gets an ID, a one-time token, and a 'Pending paym
   assert.equal(r.ok, true);
   assert.match(r.registrationId, /^NH-[A-Z0-9]{6}$/);
   assert.match(r.token, /^[a-f0-9]{64}$/);
-  assert.equal(r.amount, 49);
+  assert.equal(r.amount, FEE);
   assert.equal(r.razorpay, false, "no keys configured yet");
   assert.equal(r.upi, true);
   const x = row(g, 0);
@@ -25,7 +25,7 @@ test("register: a valid person gets an ID, a one-time token, and a 'Pending paym
   assert.equal(x["College"], "COEP Technological University");
   assert.equal(x["Degree"], "B.Tech / B.E.");
   assert.equal(x["Year of study"], "3rd year");
-  assert.equal(x["Amount (INR)"], "49");
+  assert.equal(x["Amount (INR)"], String(FEE));
 });
 
 test("register: only a hash of the token is stored, never the token", () => {

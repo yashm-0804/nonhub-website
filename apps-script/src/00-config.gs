@@ -51,7 +51,7 @@ var CONFIG = {
   // Registration + payment
   ENABLE_REGISTRATION: true,      // false = the form is closed on the server
   SEAT_LIMIT: 0,                  // 0 = no limit (NON HUB is online). Set a number to cap registrations.
-  FEE_INR: 49,                    // the ONLY price that counts: the browser never sets it
+  FEE_INR: 1,                     // the ONLY price that counts: the browser never sets it
   EVENT_NAME: 'NON HUB',
   SESSION_NAME: 'Tech Workshop with Saurabh Tiwari (Sat, 2 Jan 2027, online)',   // named in the confirmation e-mail
   ENABLE_UPI: true,               // manual UPI: person pays, enters the UTR, you mark the row Verified
@@ -75,7 +75,7 @@ var CONFIG = {
   MAX_BODY_BYTES: 8000
 };
 
-var VERSION = '2026-12-24.r8';   // shown by GET ?action=count so the owner can see which Code.gs is live
+var VERSION = '2026-12-24.r9';   // shown by GET ?action=count so the owner can see which Code.gs is live
 
 // Column order of the Registrations tab (setupSheet writes these headers; writes find columns by exact name).
 var COLUMNS = [
