@@ -69,7 +69,7 @@ window.NON_HUB = {
       role: "Senior Software Engineer",
       org: "Walmart Global Tech India",
       session: "Tech Workshop",
-      photo: "assets/img/masters/saurabh-tiwari.jpg"
+      photo: "assets/img/masters/saurabh-tiwari-v2.jpg"
     }
   ],
 
