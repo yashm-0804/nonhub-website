@@ -100,12 +100,13 @@ node tools/dev-server.js
 The dev server keeps data in memory only and shows a demo UPI ID. Online payment needs real (test) Razorpay keys, so try it on the deployed site with test keys.
 
 ## 5. Deploy
-Host on **Netlify** (the repo is connected; pushes to `main` deploy automatically). `netlify.toml` adds the security headers (Content-Security-Policy, no framing, HSTS…) and returns 404 for repo-only files (`tests/`, `tools/`, `apps-script/`, `Form/`, `SECURITY_AUDIT.md`, `README.md`, `.git/`).
+Host on **Netlify** (the repo is connected; pushes to `main` deploy automatically after the tests pass). Netlify publishes only `dist/`, an allow-list that `tools/build-site.js` builds from the pages, `assets/`, the icons and `robots.txt`, so repo files (`tests/`, `tools/`, `apps-script/`, `Form/`, the `.md` docs) are never served, whatever the letter case. `netlify.toml` also adds the security headers (Content-Security-Policy, no framing, HSTS…) and keeps 404 redirects for those paths as a second layer.
 
 **Check after every deploy:**
 ```bash
 curl -sI https://YOUR-SITE/ | grep -i content-security-policy      # header present
-curl -s -o /dev/null -w "%{http_code}\n" https://YOUR-SITE/SECURITY_AUDIT.md   # 404
+curl -s -o /dev/null -w "%{http_code}\n" https://YOUR-SITE/readme.md            # 404 (any letter case)
+curl -s -o /dev/null -w "%{http_code}\n" https://YOUR-SITE/APPS-SCRIPT/Code.gs  # 404
 ```
 
 **Adding a third-party script, font, image host or API?** Add its origin to the Content-Security-Policy in `netlify.toml` **and** the `<meta http-equiv="Content-Security-Policy">` tag in `index.html`, `register.html`, `registered.html` and `404.html` (`node --test tests/` checks they match). The only third parties today are Google Fonts, Apps Script and Razorpay Checkout. Never add `'unsafe-inline'`.
@@ -121,7 +122,7 @@ curl -s -o /dev/null -w "%{http_code}\n" https://YOUR-SITE/SECURITY_AUDIT.md   #
 ```bash
 node --test tests/
 ```
-No packages needed (Node 24, the version CI and Netlify use). The backend tests (`tests/backend/`) run the built `Code.gs` against in-memory fakes of Google's services and Razorpay, so nothing real is touched. See `SECURITY_AUDIT.md`.
+No packages needed (Node 24, the version CI and Netlify use). The backend tests (`tests/backend/`) run the built `Code.gs` against in-memory fakes of Google's services and Razorpay, so nothing real is touched.
 
 ## Community partner tracking links
 

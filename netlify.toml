@@ -14,8 +14,7 @@
 [build.environment]
   NODE_VERSION = "24"
 
-# Netlify settings for the NON HUB site (publish directory = this folder, no build step).
-# Security headers: see SECURITY_AUDIT.md (B2). Keep the Content-Security-Policy below in sync with the
+# Security headers for the NON HUB site. Keep the Content-Security-Policy below in sync with the
 # <meta http-equiv="Content-Security-Policy"> tag in index.html, registered.html and 404.html
 # and register.html (the meta copy leaves out frame-ancestors, which browsers ignore in <meta>). `node --test` checks this.
 # Razorpay (online payment on register.html) needs: script checkout/cdn.razorpay.com, frames api/checkout.razorpay.com,

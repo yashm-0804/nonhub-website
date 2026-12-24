@@ -1,4 +1,4 @@
-// Finding B7 in SECURITY_AUDIT.md: files that hold secrets or agent settings must never be committed.
+// Finding B7 of the 2026-12-12 security audit (SECURITY_AUDIT.md, now only in git history): files that hold secrets or agent settings must never be committed.
 "use strict";
 const test = require("node:test");
 const assert = require("node:assert/strict");

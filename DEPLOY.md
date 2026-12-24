@@ -24,7 +24,7 @@ Two things go live separately: the **site** (Netlify, from this repo) and the **
 
 1. Work on a branch and open a pull request into `main`. GitHub Actions (`.github/workflows/ci.yml`) runs `node --test` and a gitleaks scan. Do not merge on red.
 2. Merge to `main`. Netlify builds on every push to `main`.
-3. The build command in `netlify.toml` is `node --test` (Node 24, pinned). If any test fails, the build fails and **the previous deploy stays live**. If it passes, Netlify publishes the repo root (`publish = "."`). The build adds no files, so what is served is the repo as committed. Repo-only paths (`/tests/*`, `/tools/*`, `/apps-script/*`, `/.git/*`, `/Form/*`, `/.github/*`, `README.md`, `SECURITY_AUDIT.md`, `DEPLOY.md`, `netlify.toml`) return 404 through the redirects in `netlify.toml`.
+3. The build command in `netlify.toml` is `node --test && node tools/build-site.js` (Node 24, pinned). If any test fails, the build fails and **the previous deploy stays live**. If it passes, `tools/build-site.js` copies only the allow-listed files (the four pages, `assets/`, the icons, `robots.txt`) into `dist/`, and Netlify publishes `dist/`. Repo-only files (`tests/`, `tools/`, `apps-script/`, `Form/`, `.github/`, the `.md` docs, `netlify.toml`) are never in `dist/`, so they cannot be served in any letter case; the 404 redirects in `netlify.toml` stay as a second layer. A new page or top-level file must be added to `FILES` in `tools/build-site.js` (the tests check every page's local links resolve inside `dist/`).
 4. Check the deploy log in Netlify (Deploys tab) shows the tests passing, then open the live site and `register.html`.
 
 ### Backend (`apps-script/Code.gs`)
