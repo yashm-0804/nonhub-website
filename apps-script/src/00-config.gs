@@ -75,7 +75,7 @@ var CONFIG = {
   MAX_BODY_BYTES: 8000
 };
 
-var VERSION = '2026-12-24.r7';   // shown by GET ?action=count so the owner can see which Code.gs is live
+var VERSION = '2026-12-24.r8';   // shown by GET ?action=count so the owner can see which Code.gs is live
 
 // Column order of the Registrations tab (setupSheet writes these headers; writes find columns by exact name).
 var COLUMNS = [

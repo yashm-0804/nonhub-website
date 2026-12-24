@@ -967,3 +967,59 @@ test("BE-R4-5 utr: a UTR already on ANOTHER row is accepted (Payment submitted) 
   const m = g.state.mails[g.state.mails.length - 1];
   assert.match(m.body, new RegExp("Needs your review \\(2\\)"));
 });
+
+/* ---------- the fee changed after an order was made ---------- */
+
+function oldFeeOrder() {
+  const { g, rz } = withRz();
+  const r = reg(g).body;
+  const o = order(g, r).body;
+  rz.orders.get(o.orderId).amount = 49900;   // made when the fee was 499
+  return { g, rz, r, o };
+}
+
+test("fee change: an unopened order at the old fee is replaced by a fresh order at today's fee, which can be paid", () => {
+  const { g, rz, r, o } = oldFeeOrder();
+  const o2 = order(g, r).body;
+  assert.equal(o2.ok, true);
+  assert.notEqual(o2.orderId, o.orderId);
+  assert.equal(o2.amount, g.ctx.CONFIG.FEE_INR * 100);
+  assert.equal(row(g, 0)["Razorpay order ID"], o2.orderId);
+  assert.match(row(g, 0)["Notes"], new RegExp("Replaced order " + o.orderId + " \\(made at an earlier fee of 499 INR\\)"));
+  rz.capture(o2.orderId, "pay_NEWFEE000001");
+  assert.equal(confirmPaid(g, { r, o: o2, pay: "pay_NEWFEE000001" }).body.status, "Paid");
+});
+
+test("fee change: an attempted order at the old fee with only failed payments is replaced", () => {
+  const { g, rz, r, o } = oldFeeOrder();
+  rz.attempt(o.orderId);
+  rz.payments.push({ id: "pay_FAILED000001", order_id: o.orderId, amount: 49900, status: "failed" });
+  const o2 = order(g, r).body;
+  assert.equal(o2.ok, true);
+  assert.notEqual(o2.orderId, o.orderId);
+});
+
+test("fee change: an order at the old fee holding an authorized payment is never replaced (no second payment possible)", () => {
+  const { g, rz, r, o } = oldFeeOrder();
+  rz.attempt(o.orderId);
+  rz.payments.push({ id: "pay_HELD00000001", order_id: o.orderId, amount: 49900, status: "authorized" });
+  assert.equal(order(g, r).body.error, "payment_error");
+  assert.equal(rz.creates, 1);
+  assert.equal(row(g, 0)["Razorpay order ID"], o.orderId);
+});
+
+test("fee change: if Razorpay can't be asked about an attempted old-fee order, nothing is replaced", () => {
+  const { g, rz, r, o } = oldFeeOrder();
+  rz.attempt(o.orderId);
+  rz.onGet = (p) => { if (/\/payments$/.test(p)) rz.failGet.add(o.orderId); };
+  assert.equal(order(g, r).body.error, "payment_error");
+  assert.equal(rz.creates, 1);
+});
+
+test("fee change: an old-fee order that was paid is not replaced", () => {
+  const { g, rz, r, o } = oldFeeOrder();
+  rz.capture(o.orderId, "pay_OLDFEEPAID01");
+  assert.equal(order(g, r).body.ok, false);
+  assert.equal(rz.creates, 1);
+  assert.equal(row(g, 0)["Razorpay order ID"], o.orderId);
+});

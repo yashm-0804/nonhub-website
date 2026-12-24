@@ -294,3 +294,23 @@ test("if a shared module (api/rules/store) fails to load, the form stays hidden 
   const html = fs.readFileSync(path.join(__dirname, "..", "..", "register.html"), "utf8");
   assert.match(html, /<form id="regForm"[^>]*method="post"/, "a native submit must never put personal data in the URL");
 });
+
+/* ---------- a payment step saved before a price change ---------- */
+
+test("a payment step saved at an old price shows today's fee (event.fee), not the saved amount", () => {
+  const r = loadRegister({ session: Object.assign({}, PAY_SESSION, { amount: 499 }), config: { event: { fee: "₹49" } } });
+  assert.equal(r.els.payAmount.textContent, "₹49");
+  assert.equal(r.els.payBtnAmount.textContent, "₹49");
+  assert.equal(r.els.upiAmount.textContent, "₹49");
+  assert.equal(JSON.parse(r.store.nonhub_reg_session).amount, 49, "the saved step is corrected too");
+});
+
+test("Pay corrects the shown amount to the order's exact amount from the server", async () => {
+  const r = loadRegister({ session: Object.assign({}, PAY_SESSION, { amount: 49 }), config: { event: { fee: "₹49" } },
+    responses: [{ status: 200, body: { ok: true, orderId: "order_ABC123", amount: 9900, currency: "INR", keyId: "rzp_test_x" } }] });
+  r.ctx.Razorpay = function () { this.on = function () {}; this.open = function () {}; };
+  r.els.payBtn.fire("click");
+  await r.tick();
+  assert.equal(r.els.payBtnAmount.textContent, "₹99");
+  assert.equal(JSON.parse(r.store.nonhub_reg_session).amount, 99);
+});

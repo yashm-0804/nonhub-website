@@ -77,7 +77,7 @@ var CONFIG = {
   MAX_BODY_BYTES: 8000
 };
 
-var VERSION = '2026-12-24.r7';   // shown by GET ?action=count so the owner can see which Code.gs is live
+var VERSION = '2026-12-24.r8';   // shown by GET ?action=count so the owner can see which Code.gs is live
 
 // Column order of the Registrations tab (setupSheet writes these headers; writes find columns by exact name).
 var COLUMNS = [
@@ -651,10 +651,26 @@ function fetchCaptured_(orderId) {
   return { payment: null, off: off, authorized: authorized };
 }
 
+// The order Razorpay returned was made for this registration (whatever its amount).
+function orderIsMine_(o, regId) {
+  return !!o && (o.receipt === regId || (!!o.notes && o.notes.registration_id === regId));
+}
+
 // The order Razorpay returned really is this registration's order for the full fee.
 function orderMatches_(o, regId) {
-  var mine = o.receipt === regId || (o.notes && o.notes.registration_id === regId);
-  return !!mine && Number(o.amount) === CONFIG.FEE_INR * 100;
+  return orderIsMine_(o, regId) && Number(o.amount) === CONFIG.FEE_INR * 100;
+}
+
+// Has any money moved on this order: a payment Razorpay holds ('authorized') or has taken ('captured')?
+// true / false, or null when Razorpay could not be asked (then nothing may be assumed).
+function orderHoldsMoney_(orderId) {
+  var res = rzp_('get', '/v1/orders/' + encodeURIComponent(orderId) + '/payments');
+  if (!res || !res.items) return null;
+  for (var k = 0; k < res.items.length; k++) {
+    var p = res.items[k];
+    if (p && (p.status === 'authorized' || p.status === 'captured')) return true;
+  }
+  return false;
 }
 
 /* =====================================================================
@@ -1057,12 +1073,23 @@ function createOrder_(regId) {
 
     var keys = rzpKeys_();
     var existing = t.get(i, 'Razorpay order ID');
-    var replaced = '', o = null;
+    var replaced = '', replacedWhy = '', o = null;
     if (existing) {
       o = rzp_('get', '/v1/orders/' + encodeURIComponent(existing));
       // Razorpay says 4xx: the order does not exist under the current keys (test -> live switch, other account), so it
       // can neither be paid nor confirmed any more. Only then is a fresh order made; a 5xx / timeout never replaces anything.
-      if (!o && rzpGone_()) { replaced = existing; existing = ''; log_('order', 'replacing_unknown_order'); }
+      if (!o && rzpGone_()) { replaced = existing; replacedWhy = 'not found under the current Razorpay keys'; existing = ''; log_('order', 'replacing_unknown_order'); }
+    }
+    // The fee changed after this order was made: it is this registration's order, but for another amount. If no money has moved
+    // on it (never opened, or only failed attempts), a fresh order at today's fee replaces it. An order with an authorized or
+    // captured payment is never replaced (reconcile flags it for the owner), and if Razorpay cannot be asked nothing is replaced.
+    if (existing && o && o.id === existing && orderIsMine_(o, regId) && Number(o.amount) !== CONFIG.FEE_INR * 100 &&
+        (o.status === 'created' || o.status === 'attempted')) {
+      var held = o.status === 'created' ? false : orderHoldsMoney_(existing);
+      if (held === false) {
+        replaced = existing; replacedWhy = 'made at an earlier fee of ' + (Number(o.amount) / 100) + ' INR';
+        existing = ''; log_('order', 'replacing_old_fee_order');
+      }
     }
     if (existing) {
       if (!o || o.id !== existing) return fail_('order', 'rzp_error', 'payment_error');
@@ -1100,7 +1127,7 @@ function createOrder_(regId) {
     var made = { 'Razorpay order ID': res2.id, 'Payment method': 'Razorpay', 'Created at': stamp_() };
     if (replaced) {
       var prevNotes = t.get(i, 'Notes');
-      made['Notes'] = (prevNotes ? prevNotes + '; ' : '') + 'Replaced order ' + replaced + ' (not found under the current Razorpay keys)';
+      made['Notes'] = (prevNotes ? prevNotes + '; ' : '') + 'Replaced order ' + replaced + ' (' + replacedWhy + ')';
     }
     t.update(i, made);
     return out_('order', 'created', {

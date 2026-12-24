@@ -22,12 +22,23 @@ function createOrder_(regId) {
 
     var keys = rzpKeys_();
     var existing = t.get(i, 'Razorpay order ID');
-    var replaced = '', o = null;
+    var replaced = '', replacedWhy = '', o = null;
     if (existing) {
       o = rzp_('get', '/v1/orders/' + encodeURIComponent(existing));
       // Razorpay says 4xx: the order does not exist under the current keys (test -> live switch, other account), so it
       // can neither be paid nor confirmed any more. Only then is a fresh order made; a 5xx / timeout never replaces anything.
-      if (!o && rzpGone_()) { replaced = existing; existing = ''; log_('order', 'replacing_unknown_order'); }
+      if (!o && rzpGone_()) { replaced = existing; replacedWhy = 'not found under the current Razorpay keys'; existing = ''; log_('order', 'replacing_unknown_order'); }
+    }
+    // The fee changed after this order was made: it is this registration's order, but for another amount. If no money has moved
+    // on it (never opened, or only failed attempts), a fresh order at today's fee replaces it. An order with an authorized or
+    // captured payment is never replaced (reconcile flags it for the owner), and if Razorpay cannot be asked nothing is replaced.
+    if (existing && o && o.id === existing && orderIsMine_(o, regId) && Number(o.amount) !== CONFIG.FEE_INR * 100 &&
+        (o.status === 'created' || o.status === 'attempted')) {
+      var held = o.status === 'created' ? false : orderHoldsMoney_(existing);
+      if (held === false) {
+        replaced = existing; replacedWhy = 'made at an earlier fee of ' + (Number(o.amount) / 100) + ' INR';
+        existing = ''; log_('order', 'replacing_old_fee_order');
+      }
     }
     if (existing) {
       if (!o || o.id !== existing) return fail_('order', 'rzp_error', 'payment_error');
@@ -65,7 +76,7 @@ function createOrder_(regId) {
     var made = { 'Razorpay order ID': res2.id, 'Payment method': 'Razorpay', 'Created at': stamp_() };
     if (replaced) {
       var prevNotes = t.get(i, 'Notes');
-      made['Notes'] = (prevNotes ? prevNotes + '; ' : '') + 'Replaced order ' + replaced + ' (not found under the current Razorpay keys)';
+      made['Notes'] = (prevNotes ? prevNotes + '; ' : '') + 'Replaced order ' + replaced + ' (' + replacedWhy + ')';
     }
     t.update(i, made);
     return out_('order', 'created', {
