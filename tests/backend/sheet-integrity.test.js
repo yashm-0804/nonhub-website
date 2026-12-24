@@ -4,7 +4,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { loadGas } = require("../helpers/gas");
-const { row, setup, fresh, reg, COLS, order, confirm, logs, withRz, verify, utr, LAYOUT_1215, fromObjects, OLD_ROWS, toObj } = require("./fixtures");
+const { FEE, FEE_PAISE, row, setup, fresh, reg, COLS, order, confirm, logs, withRz, verify, utr, LAYOUT_1215, fromObjects, OLD_ROWS, toObj } = require("./fixtures");
 
 test("F5 table.update: rows sorted/inserted between read and write -> the write still lands on the right person", () => {
   const { g } = setup();
@@ -268,7 +268,7 @@ test("R3-6 append/update: Amount, UTR and every other written cell are stored as
   utr(g, r, "412345678901");
   const rowVals = g.state.values[1];
   rowVals.forEach((v, k) => assert.equal(typeof v, "string", COLS(g)[k] + " is " + typeof v));
-  assert.equal(row(g, 0)["Amount (INR)"], "49");
+  assert.equal(row(g, 0)["Amount (INR)"], String(FEE));
   assert.equal(row(g, 0)["UPI transaction ID (UTR)"], "412345678901");
 });
 
@@ -282,12 +282,12 @@ test("R3-6 update: a Razorpay payment marks Amount/Paid-at cells as text too", (
   g.state.values[1].forEach((v, k) => assert.equal(typeof v, "string", COLS(g)[k]));
 });
 
-test("R3-6 setupSheet: numbers already in the sheet (a paid row showing 49 right-aligned) are rewritten as text", () => {
+test("R3-6 setupSheet: numbers already in the sheet (a paid row showing the fee right-aligned) are rewritten as text", () => {
   const g = fresh();
-  g.state.values.push(COLS(g).map((c) => ({ "Registration ID": "NH-AAAAAA", Status: "Paid", "Amount (INR)": 49, "Created at": "2026-12-14 10:00:00" }[c] ?? "")));
+  g.state.values.push(COLS(g).map((c) => ({ "Registration ID": "NH-AAAAAA", Status: "Paid", "Amount (INR)": FEE, "Created at": "2026-12-14 10:00:00" }[c] ?? "")));
   assert.equal(typeof g.state.values[1][COLS(g).indexOf("Amount (INR)")], "number");
   g.ctx.setupSheet();
-  assert.equal(g.state.values[1][COLS(g).indexOf("Amount (INR)")], "49");
+  assert.equal(g.state.values[1][COLS(g).indexOf("Amount (INR)")], String(FEE));
   assert.equal(row(g, 0)["Registration ID"], "NH-AAAAAA");
 });
 

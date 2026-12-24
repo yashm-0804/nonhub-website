@@ -188,7 +188,7 @@ test("dailyDigest: needs_review, schema_mismatch, amount_mismatch and quota_exha
   // amount_mismatch: a captured payment for the wrong amount
   const r2 = reg(g, { email: "b@x.edu" }).body;
   const o2 = g.post({ action: "order", registrationId: r2.registrationId, token: r2.token }).body;
-  rz.capture(o2.orderId, "pay_SHORTAMOUNT01", 100);
+  rz.capture(o2.orderId, "pay_SHORTAMOUNT01", 50);
   g.ctx.reconcilePayments();
   // quota_exhausted: a paid row with no mail quota left
   const r3 = reg(g, { email: "c@x.edu" }).body;

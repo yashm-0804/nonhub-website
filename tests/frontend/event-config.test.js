@@ -37,3 +37,9 @@ test("every Master has a name, and a photo path that exists in the repo", () => 
     if (m.photo && !/^https?:/.test(m.photo)) assert.ok(fs.existsSync(path.join(ROOT, m.photo)), m.photo);
   }
 });
+
+test("the fee the site shows (event.fee) is the fee the server charges (FEE_INR)", () => {
+  const gs = fs.readFileSync(path.join(ROOT, "apps-script/src/00-config.gs"), "utf8");
+  const server = Number(gs.match(/FEE_INR:\s*([0-9]+)/)[1]);
+  assert.equal(C.event.fee, "₹" + server.toLocaleString("en-IN"));
+});

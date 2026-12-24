@@ -3,6 +3,9 @@
 const crypto = require("node:crypto");
 const { loadGas } = require("../helpers/gas");
 const { makeRazorpay } = require("../helpers/razorpay");
+// The fee the server charges, read from the backend config, so tests follow any price change.
+const FEE = Number(require("node:fs").readFileSync(require("node:path").join(__dirname, "..", "..", "apps-script", "src", "00-config.gs"), "utf8").match(/FEE_INR:\s*([0-9]+)/)[1]);
+const FEE_PAISE = FEE * 100;
 
 const row = (g, i) => Object.fromEntries(COLS(g).map((c, k) => [c, String(g.state.values[i + 1][k] == null ? "" : g.state.values[i + 1][k]).replace(/^'/, "")]));
 
@@ -60,7 +63,7 @@ function withRazorpay() {
     }
     // R4: confirm asks Razorpay whether the signed payment is really captured; here it always is (tests that need otherwise override this).
     if (/\/v1\/orders\/order_TEST1234567\/payments$/.test(url)) {
-      return { code: 200, body: { items: [{ id: "pay_ABC123456789", status: "captured", order_id: "order_TEST1234567", amount: 4900 }] } };
+      return { code: 200, body: { items: [{ id: "pay_ABC123456789", status: "captured", order_id: "order_TEST1234567", amount: FEE_PAISE }] } };
     }
     return { code: 404, body: {} };
   };
@@ -136,11 +139,11 @@ const OLD_ROWS = [
   { "Registration ID": "NH-AAAAAA", "Created at": "2026-12-14 10:00:00", Status: "Paid", "Full name": "Ravi Kumar", Email: "ravi@x.edu", "WhatsApp phone": "+91 9123456789",
     City: "Pune", College: "COEP", Degree: "BCA", Branch: "CS", "Year of study": "2nd year", Track: "Engineer", Stage: "Idea", LinkedIn: "in/ravi",
     "GitHub / portfolio": "gh/ravi", "Heard about us": "Friend", "Agreed to terms": "Yes", "Updates opt-in": "Yes",
-    "Payment method": "Razorpay", "Amount (INR)": "49", "Razorpay order ID": "order_X1", "Razorpay payment ID": "pay_X1", "Paid at": "2026-12-14 10:05:00", "Token hash": "h1", Notes: "n1" },
+    "Payment method": "Razorpay", "Amount (INR)": String(FEE), "Razorpay order ID": "order_X1", "Razorpay payment ID": "pay_X1", "Paid at": "2026-12-14 10:05:00", "Token hash": "h1", Notes: "n1" },
   { "Registration ID": "NH-BBBBBB", "Created at": "2026-12-15 09:00:00", Status: "Pending payment", "Full name": "Sana Ali", Email: "sana@x.edu", "WhatsApp phone": "+91 9000000001",
-    City: "Delhi", College: "DU", Degree: "B.Sc", Year: "", "Year of study": "1st year", Track: "Entrepreneur", "Agreed to terms": "Yes", "Amount (INR)": "49", "Token hash": "h2" },
+    City: "Delhi", College: "DU", Degree: "B.Sc", Year: "", "Year of study": "1st year", Track: "Entrepreneur", "Agreed to terms": "Yes", "Amount (INR)": String(FEE), "Token hash": "h2" },
   { "Registration ID": "NH-CCCCCC", "Created at": "2026-12-15 11:00:00", Status: "Verified", "Full name": "Om Jha", Email: "om@x.edu", "WhatsApp phone": "+91 9000000002",
-    College: "IIT", Degree: "MBA", "Year of study": "Graduated", Track: "Engineer", "Agreed to terms": "Yes", "Payment method": "UPI", "Amount (INR)": "49",
+    College: "IIT", Degree: "MBA", "Year of study": "Graduated", Track: "Engineer", "Agreed to terms": "Yes", "Payment method": "UPI", "Amount (INR)": String(FEE),
     "UPI transaction ID (UTR)": "412345678901", "Token hash": "h3" }
 ];
 
@@ -160,10 +163,10 @@ function addRowSeed(g, rz, n, o) {
   o = o || {};
   const regId = "NH-R" + String(n).padStart(5, "2");
   const orderId = "order_SEED" + String(n).padStart(5, "0");
-  rz.orders.set(orderId, { id: orderId, amount: 4900, currency: "INR", receipt: regId, notes: { registration_id: regId }, status: "created" });
+  rz.orders.set(orderId, { id: orderId, amount: FEE_PAISE, currency: "INR", receipt: regId, notes: { registration_id: regId }, status: "created" });
   const vals = { "Registration ID": regId, "Created at": IST(g.state.now - (o.ageMin == null ? 30 : o.ageMin) * MIN), Status: o.status || "Pending payment",
     "Full name": "Person " + n, Email: "p" + n + "@x.edu", "WhatsApp phone": "+91 9" + String(100000000 + n), Track: "Engineer",
-    "Razorpay order ID": orderId, "Amount (INR)": "49", "Token hash": "h" + n };
+    "Razorpay order ID": orderId, "Amount (INR)": String(FEE), "Token hash": "h" + n };
   g.state.values.push(COLS(g).map((c) => (vals[c] == null ? "" : vals[c])));
   return { regId, orderId, idx: g.state.values.length - 2 };
 }
@@ -200,10 +203,10 @@ function addRow(g, rz, n, o) {
   o = o || {};
   const regId = "NH-R" + String(n).padStart(5, "2");
   const orderId = "order_SEED" + String(n).padStart(5, "0");
-  rz.orders.set(orderId, { id: orderId, amount: 4900, currency: "INR", receipt: regId, notes: { registration_id: regId }, status: "created" });
+  rz.orders.set(orderId, { id: orderId, amount: FEE_PAISE, currency: "INR", receipt: regId, notes: { registration_id: regId }, status: "created" });
   const vals = { "Registration ID": regId, "Created at": IST(g.state.now - (o.ageMin == null ? 30 : o.ageMin) * MIN), Status: o.status || "Pending payment",
     "Full name": "Person " + n, Email: o.email || "p" + n + "@x.edu", "WhatsApp phone": "+91 9" + String(100000000 + n), Track: "Engineer",
-    "Razorpay order ID": orderId, "Amount (INR)": "49", "Token hash": "h" + n, "UPI transaction ID (UTR)": o.utr || "", "Razorpay payment ID": o.payId || "" };
+    "Razorpay order ID": orderId, "Amount (INR)": String(FEE), "Token hash": "h" + n, "UPI transaction ID (UTR)": o.utr || "", "Razorpay payment ID": o.payId || "" };
   g.state.values.push(COLS(g).map((c) => (vals[c] == null ? "" : vals[c])));
   return { regId, orderId, idx: g.state.values.length - 2 };
 }
@@ -215,7 +218,7 @@ function payerWith(g, rz, status, payId, createdAtMs) {
   const r = reg(g).body;
   const o = order(g, r).body;
   rz.orders.get(o.orderId).status = "attempted";
-  rz.payments.push({ id: payId, order_id: o.orderId, amount: 4900, status, created_at: Math.floor((createdAtMs == null ? g.state.now : createdAtMs) / 1000) });
+  rz.payments.push({ id: payId, order_id: o.orderId, amount: FEE_PAISE, status, created_at: Math.floor((createdAtMs == null ? g.state.now : createdAtMs) / 1000) });
   return { r, orderId: o.orderId, payId };
 }
 
@@ -226,4 +229,4 @@ function withRush(n, extra) {
   return { g, rz, rows, extra };
 }
 
-module.exports = { row, raw, PERSON, setup, sign, MIN, SHEET, gas, NOT_FOUND, KEYS, fresh, reg, withRazorpay, DAY, setupNoKeys, COLS, setCell, names, lastMail, IST, order, confirm, logs, pendingWithOrders, withRz, verify, utr, editEvent, LAYOUT_1215, fromObjects, OLD_ROWS, toObj, paidViaRazorpay, confirmPaid, addRowSeed, junk, paidRows, countLogs, watchMail, payer, addRow, payFetches, payerWith, withRush, HOUR };
+module.exports = { FEE, FEE_PAISE, row, raw, PERSON, setup, sign, MIN, SHEET, gas, NOT_FOUND, KEYS, fresh, reg, withRazorpay, DAY, setupNoKeys, COLS, setCell, names, lastMail, IST, order, confirm, logs, pendingWithOrders, withRz, verify, utr, editEvent, LAYOUT_1215, fromObjects, OLD_ROWS, toObj, paidViaRazorpay, confirmPaid, addRowSeed, junk, paidRows, countLogs, watchMail, payer, addRow, payFetches, payerWith, withRush, HOUR };

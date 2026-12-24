@@ -42,6 +42,18 @@
     return String(el.value || "").trim();
   }
   function rupees(n) { return "₹" + Number(n).toLocaleString("en-IN"); }
+  // The fee this deploy shows (event.fee, e.g. "₹49"), as a number; null if it can't be read.
+  function currentFee() {
+    var m = String((((window.NON_HUB || {}).event || {}).fee) || "").replace(/,/g, "").match(/[0-9]+(?:\.[0-9]+)?/);
+    var n = m ? Number(m[0]) : 0;
+    return n > 0 ? n : null;
+  }
+  function setAmount(n) {
+    session.amount = n;
+    $("payAmount").textContent = rupees(n);
+    $("payBtnAmount").textContent = rupees(n);
+    $("upiAmount").textContent = rupees(n);
+  }
 
   /* ---------- validation (rules live in rules.js; the server has the final word) ---------- */
   function showError(name, msg) {
@@ -180,9 +192,11 @@
     $("payRef").textContent = s.registrationId;
     $("payName").textContent = s.name;
     $("payTrack").textContent = ((window.NON_HUB || {}).event || {}).title || s.track;
-    $("payAmount").textContent = rupees(s.amount);
-    $("payBtnAmount").textContent = rupees(s.amount);
-    $("upiAmount").textContent = rupees(s.amount);
+    // A payment step saved in this tab before a price change still holds the old amount: show today's fee instead.
+    // The server sets the real charge either way, and Pay corrects the figure to the order's exact amount.
+    var fee = currentFee();
+    if (fee && fee !== Number(s.amount)) { s.amount = fee; Store.setSession(s); }
+    setAmount(s.amount);
     $("payOnline").hidden = !s.razorpay;
     var upiReady = s.upi && !!PAY.upiId;
     $("payUpi").hidden = !upiReady;
@@ -218,6 +232,7 @@
         var o = a[0];
         if (o && o.ok && o.paid) return finish("paid");
         if (!o || !o.ok) throw new Error((o && o.error) || "payment_error");
+        if (Number(o.amount) > 0 && Number(o.amount) / 100 !== Number(session.amount)) { setAmount(Number(o.amount) / 100); Store.setSession(session); }
         var rz = new window.Razorpay({
           key: o.keyId,
           amount: o.amount,

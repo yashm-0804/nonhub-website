@@ -46,8 +46,24 @@ function fetchCaptured_(orderId) {
   return { payment: null, off: off, authorized: authorized };
 }
 
+// The order Razorpay returned was made for this registration (whatever its amount).
+function orderIsMine_(o, regId) {
+  return !!o && (o.receipt === regId || (!!o.notes && o.notes.registration_id === regId));
+}
+
 // The order Razorpay returned really is this registration's order for the full fee.
 function orderMatches_(o, regId) {
-  var mine = o.receipt === regId || (o.notes && o.notes.registration_id === regId);
-  return !!mine && Number(o.amount) === CONFIG.FEE_INR * 100;
+  return orderIsMine_(o, regId) && Number(o.amount) === CONFIG.FEE_INR * 100;
+}
+
+// Has any money moved on this order: a payment Razorpay holds ('authorized') or has taken ('captured')?
+// true / false, or null when Razorpay could not be asked (then nothing may be assumed).
+function orderHoldsMoney_(orderId) {
+  var res = rzp_('get', '/v1/orders/' + encodeURIComponent(orderId) + '/payments');
+  if (!res || !res.items) return null;
+  for (var k = 0; k < res.items.length; k++) {
+    var p = res.items[k];
+    if (p && (p.status === 'authorized' || p.status === 'captured')) return true;
+  }
+  return false;
 }
